@@ -100,6 +100,10 @@ jobs:
           package id.my.alfa.app;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.app.DownloadManager;
+          import android.content.ContentUris;
+          import android.database.Cursor;
           import android.app.Dialog;
           import android.content.ContentValues;
           import android.content.Intent;
@@ -344,6 +348,8 @@ jobs:
                       Toast.makeText(this, desktop ? "Mode Desktop" : "Mode HP", Toast.LENGTH_SHORT).show();
                       web.reload();
                   });
+                  TextView pillSaved = pill("\uD83D\uDCC2  Tersimpan");
+                  pillSaved.setOnClickListener(v -> { setMenu(false); showSaved(); });
                   TextView pillReload = pill("\uD83D\uDD04  Muat ulang");
                   pillReload.setOnClickListener(v -> { setMenu(false); web.reload(); });
                   TextView pillHome = pill("\uD83C\uDFE0  Beranda");
@@ -358,6 +364,7 @@ jobs:
                   mainBtn.setElevation(dp(6));
                   mainBtn.setOnClickListener(v -> setMenu(!menuOpen));
 
+                  menu.addView(pillSaved);
                   menu.addView(pillMode);
                   menu.addView(pillReload);
                   menu.addView(pillHome);
@@ -735,7 +742,7 @@ jobs:
                       uris.add(save(png, base + "_" + stamp + "_" + n + ".png", "image/png"));
                       n++;
                   } while (i < rows.size());
-                  toast((n - 1) + " gambar tersimpan di folder Download");
+                  toast((n - 1) + " gambar tersimpan di Download (lihat: menu \u2630 \u203A Tersimpan)");
                   final float pageRatio = (float) ph / pw;
                   PageSrc src = new PageSrc() {
                       public int count() { return pages.size(); }
@@ -874,8 +881,12 @@ jobs:
                   final ArrayList<Uri> uris = new ArrayList<>();
                   try {
                       uris.add(save(d, fname, "application/pdf"));
-                      toast("PDF tersimpan di folder Download");
+                      toast("PDF tersimpan di Download (lihat: menu \u2630 \u203A Tersimpan)");
                   } catch (Exception e) { toast("Gagal menyimpan: " + e.getMessage()); }
+                  viewPdf(d, fname, uris);
+              }
+
+              void viewPdf(final byte[] d, final String fname, final ArrayList<Uri> uris) {
                   try {
                       final File tmp = File.createTempFile("v", ".pdf", getCacheDir());
                       try (FileOutputStream fo = new FileOutputStream(tmp)) { fo.write(d); }
@@ -1002,22 +1013,7 @@ jobs:
                           };
                           plus.setOnClickListener(v -> { if (zi[0] < zooms.length - 1) { zi[0]++; applyZoom.run(); } });
                           minus.setOnClickListener(v -> { if (zi[0] > 0) { zi[0]--; applyZoom.run(); } });
-                          share.setOnClickListener(v -> {
-                              if (uris.isEmpty()) { toast("File belum tersimpan"); return; }
-                              try {
-                                  Intent it;
-                                  if (uris.size() == 1) {
-                                      it = new Intent(Intent.ACTION_SEND);
-                                      it.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-                                  } else {
-                                      it = new Intent(Intent.ACTION_SEND_MULTIPLE);
-                                      it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-                                  }
-                                  it.setType(mime);
-                                  it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                  startActivity(Intent.createChooser(it, "Bagikan"));
-                              } catch (Exception e) { toast("Gagal membagikan"); }
-                          });
+                          share.setOnClickListener(v -> shareUris(uris, mime));
 
                           dlg.setOnDismissListener(di -> {
                               cache.evictAll();
@@ -1031,6 +1027,217 @@ jobs:
                           if (!uris.isEmpty()) open(uris.get(0), mime);
                       }
                   });
+              }
+
+              // =====================================================================
+              //  FILE TERSIMPAN (riwayat download)
+              // =====================================================================
+              static class Item {
+                  Uri uri;
+                  String name, mime;
+                  long size, date;
+              }
+
+              List<Item> loadSaved() {
+                  ArrayList<Item> out = new ArrayList<>();
+                  String[] proj = {MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME,
+                      MediaStore.Downloads.MIME_TYPE, MediaStore.Downloads.SIZE, MediaStore.Downloads.DATE_ADDED};
+                  try (Cursor c = getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, null, null,
+                          MediaStore.Downloads.DATE_ADDED + " DESC")) {
+                      while (c != null && c.moveToNext() && out.size() < 300) {
+                          Item it = new Item();
+                          it.uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0));
+                          it.name = c.getString(1);
+                          it.mime = c.getString(2);
+                          it.size = c.getLong(3);
+                          it.date = c.getLong(4) * 1000L;
+                          out.add(it);
+                      }
+                  } catch (Exception e) { }
+                  return out;
+              }
+
+              static String fmtSize(long b) {
+                  if (b < 1024) return b + " B";
+                  if (b < 1024 * 1024) return String.format(Locale.US, "%.1f KB", b / 1024.0);
+                  return String.format(Locale.US, "%.1f MB", b / 1048576.0);
+              }
+
+              void showSaved() {
+                  new Thread(() -> {
+                      final List<Item> items = loadSaved();
+                      runOnUiThread(() -> buildSaved(items));
+                  }).start();
+              }
+
+              void buildSaved(final List<Item> items) {
+                  final Dialog dlg = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(0xFFF3F6FF);
+
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setOrientation(LinearLayout.HORIZONTAL);
+                  bar.setGravity(Gravity.CENTER_VERTICAL);
+                  bar.setBackgroundColor(BLUE);
+                  bar.setPadding(dp(6), dp(2), dp(14), dp(2));
+                  TextView close = text("\u2715", 20, Color.WHITE, true);
+                  close.setPadding(dp(12), dp(10), dp(12), dp(10));
+                  close.setOnClickListener(v -> dlg.dismiss());
+                  final TextView title = text("Tersimpan (" + items.size() + ")", 17, Color.WHITE, true);
+                  bar.addView(close);
+                  bar.addView(title);
+                  root.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+                  LinearLayout info = new LinearLayout(this);
+                  info.setOrientation(LinearLayout.VERTICAL);
+                  info.setPadding(dp(16), dp(14), dp(16), dp(14));
+                  info.setBackground(shape(Color.WHITE, 18, LINE));
+                  info.addView(text("\uD83D\uDCC1  Lokasi penyimpanan", 14, NAVY, true));
+                  TextView where = text("Folder Download di penyimpanan HP. Semua PDF dan gambar hasil download tersimpan di sini.", 12, GRAY, false);
+                  where.setPadding(0, dp(4), 0, dp(10));
+                  info.addView(where);
+                  TextView openFolder = text("Buka folder Download", 13, Color.WHITE, true);
+                  openFolder.setGravity(Gravity.CENTER);
+                  openFolder.setPadding(dp(16), dp(10), dp(16), dp(10));
+                  openFolder.setBackground(shape(BLUE, 12, 0));
+                  openFolder.setOnClickListener(v -> {
+                      try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
+                      catch (Exception e) { toast("Buka lewat aplikasi File / Download di HP"); }
+                  });
+                  info.addView(openFolder, new LinearLayout.LayoutParams(WRAP, WRAP));
+                  LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(MATCH, WRAP);
+                  ip.setMargins(dp(12), dp(12), dp(12), dp(4));
+                  root.addView(info, ip);
+
+                  final ListView lv = new ListView(this);
+                  lv.setDivider(new ColorDrawable(Color.TRANSPARENT));
+                  lv.setDividerHeight(dp(8));
+                  lv.setPadding(dp(12), dp(8), dp(12), dp(12));
+                  lv.setClipToPadding(false);
+                  final BaseAdapter ad = new BaseAdapter() {
+                      @Override public int getCount() { return items.size(); }
+                      @Override public Object getItem(int p) { return items.get(p); }
+                      @Override public long getItemId(int p) { return p; }
+                      @Override public View getView(int pos, View cv, ViewGroup parent) {
+                          final Item it = items.get(pos);
+                          LinearLayout row = new LinearLayout(MainActivity.this);
+                          row.setOrientation(LinearLayout.HORIZONTAL);
+                          row.setGravity(Gravity.CENTER_VERTICAL);
+                          row.setPadding(dp(14), dp(12), dp(6), dp(12));
+                          row.setBackground(shape(Color.WHITE, 16, LINE));
+                          String mt = it.mime == null ? "" : it.mime;
+                          String emoji = mt.contains("pdf") ? "\uD83D\uDCC4" : mt.startsWith("image/") ? "\uD83D\uDDBC" : "\uD83D\uDCCE";
+                          TextView ic = text(emoji, 24, NAVY, false);
+                          ic.setPadding(0, 0, dp(12), 0);
+                          LinearLayout mid = new LinearLayout(MainActivity.this);
+                          mid.setOrientation(LinearLayout.VERTICAL);
+                          TextView nm = text(it.name == null ? "(tanpa nama)" : it.name, 14, NAVY, true);
+                          nm.setSingleLine(true);
+                          nm.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                          String when = new SimpleDateFormat("dd MMM yyyy, HH:mm", new Locale("id", "ID")).format(new Date(it.date));
+                          TextView meta = text(fmtSize(it.size) + "  \u2022  " + when, 12, GRAY, false);
+                          mid.addView(nm);
+                          mid.addView(meta);
+                          TextView sh = text("\u2197", 20, BLUE, true);
+                          sh.setPadding(dp(12), dp(8), dp(12), dp(8));
+                          sh.setOnClickListener(v -> {
+                              ArrayList<Uri> one = new ArrayList<>();
+                              one.add(it.uri);
+                              shareUris(one, it.mime == null ? "*/*" : it.mime);
+                          });
+                          TextView del = text("\uD83D\uDDD1", 18, 0xFFE5484D, false);
+                          del.setPadding(dp(10), dp(8), dp(12), dp(8));
+                          del.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
+                              .setTitle("Hapus file?")
+                              .setMessage(it.name)
+                              .setPositiveButton("Hapus", (d2, w2) -> {
+                                  try {
+                                      getContentResolver().delete(it.uri, null, null);
+                                      items.remove(it);
+                                      title.setText("Tersimpan (" + items.size() + ")");
+                                      notifyDataSetChanged();
+                                  } catch (Exception e) { toast("Gagal menghapus"); }
+                              })
+                              .setNegativeButton("Batal", null)
+                              .show());
+                          row.addView(ic);
+                          row.addView(mid, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                          row.addView(sh);
+                          row.addView(del);
+                          row.setOnClickListener(v -> openItem(it));
+                          return row;
+                      }
+                  };
+                  lv.setAdapter(ad);
+                  TextView empty = text("Belum ada file tersimpan.\nHasil download akan muncul di sini.", 14, GRAY, false);
+                  empty.setGravity(Gravity.CENTER);
+                  empty.setPadding(dp(24), dp(40), dp(24), dp(24));
+                  if (items.isEmpty()) root.addView(empty, new LinearLayout.LayoutParams(MATCH, WRAP));
+                  else root.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+                  dlg.setContentView(root);
+                  dlg.show();
+                  dlg.getWindow().setLayout(MATCH, MATCH);
+              }
+
+              void openItem(final Item it) {
+                  new Thread(() -> {
+                      try {
+                          String mt = it.mime == null ? "" : it.mime;
+                          String nm = it.name == null ? "file" : it.name;
+                          ArrayList<Uri> one = new ArrayList<>();
+                          one.add(it.uri);
+                          if (mt.contains("pdf") || nm.toLowerCase(Locale.US).endsWith(".pdf")) {
+                              viewPdf(readUri(it.uri), nm, one);
+                          } else if (mt.startsWith("image/")) {
+                              viewImage(readUri(it.uri), nm, one, mt);
+                          } else {
+                              open(it.uri, mt.isEmpty() ? "*/*" : mt);
+                          }
+                      } catch (Exception e) { toast("Gagal membuka: " + e.getMessage()); }
+                  }).start();
+              }
+
+              byte[] readUri(Uri u) throws Exception {
+                  try (InputStream in = getContentResolver().openInputStream(u)) { return readAll(in); }
+              }
+
+              void viewImage(final byte[] b, String name, ArrayList<Uri> uris, String mime) throws Exception {
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                  if (o.outWidth <= 0) throw new Exception("Gambar rusak");
+                  final float r = (float) o.outHeight / o.outWidth;
+                  PageSrc src = new PageSrc() {
+                      public int count() { return 1; }
+                      public float ratio(int k) { return r; }
+                      public Bitmap render(int k, int w0, int h0) {
+                          Bitmap full = BitmapFactory.decodeByteArray(b, 0, b.length);
+                          Bitmap sc = Bitmap.createScaledBitmap(full, w0, h0, true);
+                          if (sc != full) full.recycle();
+                          return sc;
+                      }
+                      public void close() { }
+                  };
+                  showViewer(name, src, uris, mime);
+              }
+
+              void shareUris(ArrayList<Uri> uris, String mime) {
+                  if (uris.isEmpty()) { toast("File belum tersimpan"); return; }
+                  try {
+                      Intent it;
+                      if (uris.size() == 1) {
+                          it = new Intent(Intent.ACTION_SEND);
+                          it.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                      } else {
+                          it = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                          it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                      }
+                      it.setType(mime);
+                      it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      startActivity(Intent.createChooser(it, "Bagikan"));
+                  } catch (Exception e) { toast("Gagal membagikan"); }
               }
 
               // =====================================================================
