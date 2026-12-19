@@ -137,7 +137,11 @@ jobs:
           import android.os.Environment;
           import android.provider.MediaStore;
           import android.util.Base64;
+          import android.content.SharedPreferences;
+          import android.os.Message;
           import android.webkit.CookieManager;
+          import android.webkit.WebResourceRequest;
+          import android.widget.FrameLayout;
           import android.webkit.JavascriptInterface;
           import android.webkit.URLUtil;
           import android.webkit.WebSettings;
@@ -166,37 +170,158 @@ jobs:
               static final String HOME = "https://alfastore.my.id/natal/index.php";
               WebView web;
 
+              static final String DESKTOP_UA =
+                  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+              static final String HOOK_JS =
+                  "(function(){if(window.__hk)return;window.__hk=1;window.__blobs={};"
+                  + "var o=URL.createObjectURL;URL.createObjectURL=function(b){var u=o.call(URL,b);"
+                  + "try{window.__blobs[u]=b;}catch(e){}return u;};})();";
+              boolean desktop = false;
+              TextView modeBtn;
+
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
                   web = new WebView(this);
                   getWindow().setStatusBarColor(0xFF1E5EFF);
                   getWindow().getDecorView().setSystemUiVisibility(0);
+                  final SharedPreferences pref = getSharedPreferences("app", 0);
+                  desktop = pref.getBoolean("desktop", false);
+
+                  FrameLayout frame = new FrameLayout(this);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
                   pb.getProgressDrawable().setColorFilter(0xFF1E5EFF, PorterDuff.Mode.SRC_IN);
                   root.addView(pb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
                   root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-                  setContentView(root);
+                  frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                  modeBtn = text("", 20, Color.WHITE, true);
+                  modeBtn.setGravity(Gravity.CENTER);
+                  modeBtn.setBackground(shapeOval(0xE61E5EFF));
+                  modeBtn.setElevation(dp(6));
+                  FrameLayout.LayoutParams fp2 = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.START);
+                  fp2.setMargins(dp(14), 0, 0, dp(18));
+                  frame.addView(modeBtn, fp2);
+                  setContentView(frame);
+
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
                   s.setAllowFileAccess(false);
+                  s.setSupportZoom(true);
+                  s.setBuiltInZoomControls(true);
+                  s.setDisplayZoomControls(false);
+                  s.setSupportMultipleWindows(true);
+                  s.setJavaScriptCanOpenWindowsAutomatically(true);
                   CookieManager cm = CookieManager.getInstance();
                   cm.setAcceptCookie(true);
                   cm.setAcceptThirdPartyCookies(web, true);
                   web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-                  web.setWebViewClient(new WebViewClient());
+                  applyMode();
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          String u = r.getUrl().toString();
+                          if (isPdfUrl(u)) {
+                              handleDownload(u, v.getSettings().getUserAgentString(), null, "application/pdf");
+                              return true;
+                          }
+                          return false;
+                      }
+                      @Override
+                      public void onPageCommitVisible(WebView v, String u) { inject(v); }
+                      @Override
+                      public void onPageFinished(WebView v, String u) { inject(v); }
+                  });
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public void onProgressChanged(WebView v, int p) {
                           pb.setProgress(p);
                           pb.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
                       }
+                      @Override
+                      public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                          final WebView tmp = new WebView(MainActivity.this);
+                          tmp.getSettings().setJavaScriptEnabled(true);
+                          tmp.setWebViewClient(new WebViewClient() {
+                              @Override
+                              public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                                  route(r.getUrl().toString(), tmp);
+                                  return true;
+                              }
+                              @Override
+                              public void onPageStarted(WebView v, String u, Bitmap f) {
+                                  if (u != null && !u.startsWith("about:")) route(u, tmp);
+                              }
+                          });
+                          tmp.setDownloadListener((url, ua, cd, mime, len) -> {
+                              handleDownload(url, ua, cd, mime);
+                              web.post(tmp::destroy);
+                          });
+                          WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
+                          t.setWebView(tmp);
+                          resultMsg.sendToTarget();
+                          return true;
+                      }
                   });
                   web.setDownloadListener((url, ua, cd, mime, len) -> handleDownload(url, ua, cd, mime));
+
+                  modeBtn.setOnClickListener(v -> {
+                      desktop = !desktop;
+                      pref.edit().putBoolean("desktop", desktop).apply();
+                      applyMode();
+                      Toast.makeText(this, desktop ? "Mode Desktop" : "Mode HP", Toast.LENGTH_SHORT).show();
+                      web.reload();
+                  });
                   if (b == null) web.loadUrl(HOME);
+              }
+
+              void applyMode() {
+                  WebSettings s = web.getSettings();
+                  if (desktop) {
+                      s.setUserAgentString(DESKTOP_UA);
+                      s.setUseWideViewPort(true);
+                      s.setLoadWithOverviewMode(true);
+                  } else {
+                      s.setUserAgentString(null);
+                      s.setUseWideViewPort(false);
+                      s.setLoadWithOverviewMode(false);
+                  }
+                  modeBtn.setText(desktop ? "\uD83D\uDCF1" : "\uD83D\uDDA5");
+              }
+
+              void inject(WebView v) {
+                  v.evaluateJavascript(HOOK_JS, null);
+                  if (desktop) {
+                      v.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');"
+                          + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+                          + "m.setAttribute('content','width=1280');})();", null);
+                  }
+              }
+
+              static boolean isPdfUrl(String u) {
+                  if (u == null) return false;
+                  String p = u.toLowerCase(Locale.US).split("[?#]")[0];
+                  return p.startsWith("http") && p.endsWith(".pdf");
+              }
+
+              void route(final String u, final WebView tmp) {
+                  runOnUiThread(() -> {
+                      if (isPdfUrl(u)) handleDownload(u, web.getSettings().getUserAgentString(), null, "application/pdf");
+                      else web.loadUrl(u);
+                      tmp.stopLoading();
+                      web.post(tmp::destroy);
+                  });
+              }
+
+              GradientDrawable shapeOval(int color) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setShape(GradientDrawable.OVAL);
+                  g.setColor(color);
+                  return g;
               }
 
               @Override
@@ -230,11 +355,14 @@ jobs:
                   final String name = URLUtil.guessFileName(url, cd, mime).replace("'", "");
                   toast("Memproses file...");
                   if (url.startsWith("blob:")) {
-                      String js = "fetch('" + url + "').then(function(r){return r.blob();})"
-                          + ".then(function(b){var f=new FileReader();"
+                      String u = url.replace("'", "%27");
+                      String js = "(function(){var u='" + u + "';"
+                          + "var p=(window.__blobs&&window.__blobs[u])?Promise.resolve(window.__blobs[u])"
+                          + ":fetch(u).then(function(r){return r.blob();});"
+                          + "p.then(function(b){var f=new FileReader();"
                           + "f.onload=function(){AndroidBridge.onBlob(f.result,'" + name + "');};"
                           + "f.readAsDataURL(b);})"
-                          + ".catch(function(e){AndroidBridge.onError(String(e));});";
+                          + ".catch(function(e){AndroidBridge.onError(String(e));});})();";
                       web.evaluateJavascript(js, null);
                       return;
                   }
@@ -248,11 +376,27 @@ jobs:
                           HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                           if (cookie != null) c.setRequestProperty("Cookie", cookie);
                           if (ua != null) c.setRequestProperty("User-Agent", ua);
-                          c.setRequestProperty("Referer", HOME);
+                          String ref = web.getUrl();
+                          c.setRequestProperty("Referer", ref != null ? ref : HOME);
                           byte[] d = readAll(c.getInputStream());
                           process(d, name);
                       } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
                   }).start();
+              }
+
+              static int pdfStart(byte[] d) {
+                  int lim = Math.min(d.length - 4, 1024);
+                  for (int i = 0; i <= lim; i++)
+                      if (d[i] == '%' && d[i + 1] == 'P' && d[i + 2] == 'D' && d[i + 3] == 'F') return i;
+                  return -1;
+              }
+
+              static boolean looksHtml(byte[] d) {
+                  for (int i = 0; i < Math.min(d.length, 200); i++) {
+                      if (d[i] == ' ' || d[i] == '\n' || d[i] == '\r' || d[i] == '\t') continue;
+                      return d[i] == '<';
+                  }
+                  return false;
               }
 
               void process(byte[] d, String name) throws Exception {
@@ -261,8 +405,14 @@ jobs:
                   int dot = name.lastIndexOf('.');
                   if (dot > 0) { base = name.substring(0, dot); ext = name.substring(dot); }
                   String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
-                  if (d.length > 4 && d[0] == '%' && d[1] == 'P' && d[2] == 'D' && d[3] == 'F') {
-                      showPdf(d, name);
+                  int pi = pdfStart(d);
+                  if (pi >= 0) {
+                      if (pi > 0) d = java.util.Arrays.copyOfRange(d, pi, d.length);
+                      showPdf(d, name.toLowerCase(Locale.US).endsWith(".pdf") ? name : base + ".pdf");
+                      return;
+                  }
+                  if (looksHtml(d)) {
+                      toast("Server mengirim halaman web, bukan file. Coba login ulang lalu ulangi download.");
                       return;
                   }
                   if (d.length > 4 && d[0] == 'P' && d[1] == 'K') {
@@ -640,6 +790,7 @@ jobs:
 
               void showViewer(final String fname, final PageSrc src, final ArrayList<Uri> uris, final String mime) {
                   runOnUiThread(() -> {
+                    try {
                       final int n = src.count();
                       final float[] ratio = new float[n];
                       for (int i = 0; i < n; i++) ratio[i] = src.ratio(i);
@@ -742,6 +893,10 @@ jobs:
                       dlg.setContentView(root);
                       dlg.show();
                       dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                    } catch (Throwable t) {
+                      toast("Penampil gagal (" + t.getClass().getSimpleName() + "), dibuka lewat aplikasi lain");
+                      if (!uris.isEmpty()) open(uris.get(0), mime);
+                    }
                   });
               }
 
