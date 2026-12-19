@@ -102,6 +102,7 @@ jobs:
           import android.app.Activity;
           import android.app.Dialog;
           import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
           import android.graphics.pdf.PdfRenderer;
           import android.os.ParcelFileDescriptor;
           import android.text.TextUtils;
@@ -365,7 +366,7 @@ jobs:
               float rh, ts;
               Paint tp, bp, lp, fp;
               int pw = 842, ph = 595;
-              static final int M = 20;
+              static final int M = 12;
 
               int layout(List<List<String>> rows) {
                   int cols = 0;
@@ -379,7 +380,7 @@ jobs:
                   }
                   float sum = 0;
                   for (int c = 0; c < cols; c++) { w[c] = Math.min(w[c] + 8, 180); sum += w[c]; }
-                  float s = Math.min(1f, (pw - 2f * M) / sum);
+                  float s = Math.min(3f, (pw - 2f * M) / sum);
                   ts = Math.max(3f, 8 * s);
                   for (int c = 0; c < cols; c++) w[c] *= s;
                   tp = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -394,7 +395,10 @@ jobs:
                   fp = new Paint();
                   fp.setColor(0xFFDDDDDD);
                   rh = ts * 2f;
-                  return (int) ((ph - 2 * M) / rh);
+                  int per = (int) ((ph - 2 * M) / rh);
+                  if (rows.size() <= per) rh = Math.min((ph - 2f * M) / rows.size(), ts * 3.2f);
+                  else rh = (ph - 2f * M) / per;
+                  return Math.max(2, (int) ((ph - 2 * M) / rh + 0.001f));
               }
 
               // gambar satu halaman, mulai dari baris "from"; return baris berikutnya
@@ -425,10 +429,11 @@ jobs:
                   return out.toByteArray();
               }
 
-              Uri makePngs(List<List<String>> rows, String base, String stamp) throws Exception {
+              void makePngs(List<List<String>> rows, String base, String stamp) throws Exception {
                   int per = layout(rows);
                   int i = 1, n = 1;
-                  Uri first = null;
+                  final ArrayList<Uri> uris = new ArrayList<>();
+                  final List<byte[]> pages = new ArrayList<>();
                   do {
                       Bitmap bm = Bitmap.createBitmap(pw * 2, ph * 2, Bitmap.Config.ARGB_8888);
                       Canvas cv = new Canvas(bm);
@@ -438,12 +443,26 @@ jobs:
                       ByteArrayOutputStream o = new ByteArrayOutputStream();
                       bm.compress(Bitmap.CompressFormat.PNG, 100, o);
                       bm.recycle();
-                      Uri u = save(o.toByteArray(), base + "_" + stamp + "_" + n + ".png", "image/png");
-                      if (first == null) first = u;
+                      byte[] png = o.toByteArray();
+                      pages.add(png);
+                      uris.add(save(png, base + "_" + stamp + "_" + n + ".png", "image/png"));
                       n++;
                   } while (i < rows.size());
                   toast((n - 1) + " gambar tersimpan di folder Download");
-                  return first;
+                  final float ratio = (float) ph / pw;
+                  PageSrc src = new PageSrc() {
+                      public int count() { return pages.size(); }
+                      public float ratio(int k) { return ratio; }
+                      public Bitmap render(int k, int w0, int h0) {
+                          byte[] b = pages.get(k);
+                          Bitmap full = BitmapFactory.decodeByteArray(b, 0, b.length);
+                          Bitmap sc = Bitmap.createScaledBitmap(full, w0, h0, true);
+                          if (sc != full) full.recycle();
+                          return sc;
+                      }
+                      public void close() { }
+                  };
+                  showViewer(base + ".png", src, uris, "image/png");
               }
 
               void drawRow(Canvas cv, List<String> row, float y, boolean head) {
@@ -454,7 +473,7 @@ jobs:
                       if (c < row.size()) {
                           cv.save();
                           cv.clipRect(x, y, x + w[c], y + rh);
-                          cv.drawText(row.get(c), x + 2, y + rh * 0.68f, head ? bp : tp);
+                          cv.drawText(row.get(c), x + 2, y + rh / 2f + ts * 0.35f, head ? bp : tp);
                           cv.restore();
                       }
                       x += w[c];
@@ -557,8 +576,7 @@ jobs:
                               if (f == 0) {
                                   showPdf(makePdf(rows), fb + "_" + fs + ".pdf");
                               } else {
-                                  Uri u = makePngs(rows, fb, fs);
-                                  open(u, "image/png");
+                                  makePngs(rows, fb, fs);
                               }
                           } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
                       }).start();
@@ -571,31 +589,60 @@ jobs:
                       ViewGroup.LayoutParams.WRAP_CONTENT);
               }
 
-              // ---------- tampilkan PDF di dalam aplikasi ----------
+              // ---------- penampil layar penuh (PDF & gambar) ----------
+              interface PageSrc {
+                  int count();
+                  float ratio(int i);
+                  Bitmap render(int i, int w, int h) throws Exception;
+                  void close();
+              }
+
+              // simpan ke Download + tampilkan di aplikasi
               void showPdf(final byte[] d, final String rawName) {
                   final String fname = rawName.toLowerCase(Locale.US).endsWith(".pdf") ? rawName : rawName + ".pdf";
-                  runOnUiThread(() -> {
-                      final File tmp;
-                      final ParcelFileDescriptor pfd;
-                      final PdfRenderer pr;
-                      final float[] ratio;
-                      try {
-                          tmp = File.createTempFile("v", ".pdf", getCacheDir());
-                          try (FileOutputStream fo = new FileOutputStream(tmp)) { fo.write(d); }
-                          pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
-                          pr = new PdfRenderer(pfd);
-                          ratio = new float[pr.getPageCount()];
-                          for (int i = 0; i < ratio.length; i++) {
-                              PdfRenderer.Page pg = pr.openPage(i);
-                              ratio[i] = (float) pg.getHeight() / pg.getWidth();
-                              pg.close();
-                          }
-                      } catch (Exception e) {
-                          toast("PDF tidak bisa ditampilkan, disimpan ke folder Download");
-                          new Thread(() -> { try { save(d, fname, "application/pdf"); } catch (Exception ex) { } }).start();
-                          return;
+                  final ArrayList<Uri> uris = new ArrayList<>();
+                  try {
+                      uris.add(save(d, fname, "application/pdf"));
+                      toast("PDF tersimpan di folder Download");
+                  } catch (Exception e) { toast("Gagal menyimpan: " + e.getMessage()); }
+                  try {
+                      final File tmp = File.createTempFile("v", ".pdf", getCacheDir());
+                      try (FileOutputStream fo = new FileOutputStream(tmp)) { fo.write(d); }
+                      final ParcelFileDescriptor pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
+                      final PdfRenderer pr = new PdfRenderer(pfd);
+                      final float[] ratio = new float[pr.getPageCount()];
+                      for (int i = 0; i < ratio.length; i++) {
+                          PdfRenderer.Page pg = pr.openPage(i);
+                          ratio[i] = (float) pg.getHeight() / pg.getWidth();
+                          pg.close();
                       }
+                      PageSrc src = new PageSrc() {
+                          public int count() { return ratio.length; }
+                          public float ratio(int i) { return ratio[i]; }
+                          public Bitmap render(int i, int w0, int h0) {
+                              Bitmap bm = Bitmap.createBitmap(w0, h0, Bitmap.Config.ARGB_8888);
+                              bm.eraseColor(Color.WHITE);
+                              PdfRenderer.Page pg = pr.openPage(i);
+                              pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                              pg.close();
+                              return bm;
+                          }
+                          public void close() {
+                              try { pr.close(); pfd.close(); } catch (Exception e) { }
+                              tmp.delete();
+                          }
+                      };
+                      showViewer(fname, src, uris, "application/pdf");
+                  } catch (Exception e) {
+                      toast("PDF tidak bisa ditampilkan di aplikasi (sudah tersimpan di Download)");
+                  }
+              }
 
+              void showViewer(final String fname, final PageSrc src, final ArrayList<Uri> uris, final String mime) {
+                  runOnUiThread(() -> {
+                      final int n = src.count();
+                      final float[] ratio = new float[n];
+                      for (int i = 0; i < n; i++) ratio[i] = src.ratio(i);
                       final int screenW = getResources().getDisplayMetrics().widthPixels;
                       final float[] zooms = {1f, 1.5f, 2f};
                       final int[] zi = {0};
@@ -605,15 +652,17 @@ jobs:
                       };
 
                       final Dialog dlg = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+                      dlg.getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                          android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
                       LinearLayout root = new LinearLayout(this);
                       root.setOrientation(LinearLayout.VERTICAL);
-                      root.setBackgroundColor(0xFFEEF2FA);
+                      root.setBackgroundColor(0xFF111827);
 
                       LinearLayout bar = new LinearLayout(this);
                       bar.setOrientation(LinearLayout.HORIZONTAL);
                       bar.setGravity(Gravity.CENTER_VERTICAL);
                       bar.setBackgroundColor(0xFF1E5EFF);
-                      bar.setPadding(dp(6), dp(4), dp(6), dp(4));
+                      bar.setPadding(dp(6), dp(2), dp(6), dp(2));
                       TextView x = text("\u2715", 20, Color.WHITE, true);
                       x.setPadding(dp(12), dp(10), dp(12), dp(10));
                       x.setOnClickListener(v -> dlg.dismiss());
@@ -622,21 +671,21 @@ jobs:
                       title.setEllipsize(TextUtils.TruncateAt.END);
                       TextView minus = text("\u2212", 24, Color.WHITE, true);
                       TextView plus = text("+", 24, Color.WHITE, true);
-                      TextView dl = text("\u2B07", 20, Color.WHITE, true);
-                      for (TextView t : new TextView[]{minus, plus, dl}) t.setPadding(dp(12), dp(8), dp(12), dp(8));
+                      TextView share = text("\u2197", 22, Color.WHITE, true);
+                      for (TextView t : new TextView[]{minus, plus, share}) t.setPadding(dp(12), dp(8), dp(12), dp(8));
                       bar.addView(x);
                       bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                       bar.addView(minus);
                       bar.addView(plus);
-                      bar.addView(dl);
+                      bar.addView(share);
                       root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                       final ListView lv = new ListView(this);
-                      lv.setDivider(new ColorDrawable(0xFFD5DCEB));
-                      lv.setDividerHeight(dp(8));
-                      lv.setBackgroundColor(0xFFEEF2FA);
+                      lv.setDivider(new ColorDrawable(0xFF111827));
+                      lv.setDividerHeight(dp(3));
+                      lv.setBackgroundColor(0xFF111827);
                       final BaseAdapter ad = new BaseAdapter() {
-                          @Override public int getCount() { return ratio.length; }
+                          @Override public int getCount() { return n; }
                           @Override public Object getItem(int p) { return null; }
                           @Override public long getItemId(int p) { return p; }
                           @Override public View getView(int pos, View cv, ViewGroup parent) {
@@ -648,11 +697,7 @@ jobs:
                               Bitmap bm = cache.get(pos);
                               if (bm == null) {
                                   try {
-                                      bm = Bitmap.createBitmap(w0, h, Bitmap.Config.ARGB_8888);
-                                      bm.eraseColor(Color.WHITE);
-                                      PdfRenderer.Page pg = pr.openPage(pos);
-                                      pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                                      pg.close();
+                                      bm = src.render(pos, w0, h);
                                       cache.put(pos, bm);
                                   } catch (Exception e) { }
                               }
@@ -673,24 +718,30 @@ jobs:
                       };
                       plus.setOnClickListener(v -> { if (zi[0] < zooms.length - 1) { zi[0]++; applyZoom.run(); } });
                       minus.setOnClickListener(v -> { if (zi[0] > 0) { zi[0]--; applyZoom.run(); } });
-                      dl.setOnClickListener(v -> new Thread(() -> {
+                      share.setOnClickListener(v -> {
+                          if (uris.isEmpty()) { toast("File belum tersimpan"); return; }
                           try {
-                              String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
-                              String base = fname.substring(0, fname.length() - 4);
-                              save(d, base + "_" + stamp + ".pdf", "application/pdf");
-                              toast("PDF tersimpan di folder Download");
-                          } catch (Exception e) { toast("Gagal menyimpan: " + e.getMessage()); }
-                      }).start());
+                              Intent it;
+                              if (uris.size() == 1) {
+                                  it = new Intent(Intent.ACTION_SEND);
+                                  it.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                              } else {
+                                  it = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                                  it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                              }
+                              it.setType(mime);
+                              it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(Intent.createChooser(it, "Bagikan"));
+                          } catch (Exception e) { toast("Gagal membagikan"); }
+                      });
 
                       dlg.setOnDismissListener(di -> {
                           cache.evictAll();
-                          try { pr.close(); pfd.close(); } catch (Exception e) { }
-                          tmp.delete();
+                          src.close();
                       });
                       dlg.setContentView(root);
                       dlg.show();
                       dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                      dlg.getWindow().setStatusBarColor(0xFF1E5EFF);
                   });
               }
 
