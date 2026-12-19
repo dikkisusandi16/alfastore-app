@@ -1,0 +1,394 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.2"
+      - name: Tulis file proyek
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "AlfaStore"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.2.2' apply false }
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'id.my.alfa.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'id.my.alfa.app'
+                  minSdk 29
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="Alfastore"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          mkdir -p app/src/main/java/id/my/alfa/app
+          cat > app/src/main/java/id/my/alfa/app/MainActivity.java <<'EOF'
+          package id.my.alfa.app;
+
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.pdf.PdfDocument;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.URLUtil;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+          import org.xmlpull.v1.XmlPullParser;
+          import org.xmlpull.v1.XmlPullParserFactory;
+          import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Date;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.Map;
+          import java.util.TreeMap;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipInputStream;
+
+          public class MainActivity extends Activity {
+              static final String HOME = "https://alfastore.my.id/natal/index.php";
+              WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.setAcceptCookie(true);
+                  cm.setAcceptThirdPartyCookies(web, true);
+                  web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+                  web.setWebViewClient(new WebViewClient());
+                  web.setDownloadListener((url, ua, cd, mime, len) -> handleDownload(url, ua, cd, mime));
+                  if (b == null) web.loadUrl(HOME);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  CookieManager.getInstance().flush();
+              }
+
+              // ---------- tangkap download ----------
+              class Bridge {
+                  @JavascriptInterface
+                  public void onBlob(String dataUrl, String name) {
+                      new Thread(() -> {
+                          try {
+                              int i = dataUrl.indexOf(',');
+                              byte[] d = Base64.decode(dataUrl.substring(i + 1), Base64.DEFAULT);
+                              process(d, name);
+                          } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
+                      }).start();
+                  }
+                  @JavascriptInterface
+                  public void onError(String m) { toast("Gagal ambil file: " + m); }
+              }
+
+              void handleDownload(String url, String ua, String cd, String mime) {
+                  final String name = URLUtil.guessFileName(url, cd, mime).replace("'", "");
+                  toast("Memproses file...");
+                  if (url.startsWith("blob:")) {
+                      String js = "fetch('" + url + "').then(function(r){return r.blob();})"
+                          + ".then(function(b){var f=new FileReader();"
+                          + "f.onload=function(){AndroidBridge.onBlob(f.result,'" + name + "');};"
+                          + "f.readAsDataURL(b);})"
+                          + ".catch(function(e){AndroidBridge.onError(String(e));});";
+                      web.evaluateJavascript(js, null);
+                      return;
+                  }
+                  if (url.startsWith("data:")) {
+                      new Bridge().onBlob(url, name);
+                      return;
+                  }
+                  final String cookie = CookieManager.getInstance().getCookie(url);
+                  new Thread(() -> {
+                      try {
+                          HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                          if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                          if (ua != null) c.setRequestProperty("User-Agent", ua);
+                          c.setRequestProperty("Referer", HOME);
+                          byte[] d = readAll(c.getInputStream());
+                          process(d, name);
+                      } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
+                  }).start();
+              }
+
+              void process(byte[] d, String name) throws Exception {
+                  String base = name;
+                  String ext = "";
+                  int dot = name.lastIndexOf('.');
+                  if (dot > 0) { base = name.substring(0, dot); ext = name.substring(dot); }
+                  String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
+                  if (d.length > 4 && d[0] == 'P' && d[1] == 'K') {
+                      List<List<String>> rows = readXlsx(d);
+                      if (rows.isEmpty()) throw new Exception("Excel kosong");
+                      Uri u = save(makePdf(rows), base + "_" + stamp + ".pdf", "application/pdf");
+                      toast("PDF tersimpan di folder Download");
+                      open(u, "application/pdf");
+                  } else {
+                      save(d, base + "_" + stamp + ext, "application/octet-stream");
+                      toast("Bukan file .xlsx, disimpan apa adanya di Download");
+                  }
+              }
+
+              // ---------- baca xlsx tanpa library ----------
+              List<List<String>> readXlsx(byte[] data) throws Exception {
+                  byte[] shared = null;
+                  Map<String, byte[]> sheets = new TreeMap<>();
+                  ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(data));
+                  ZipEntry e;
+                  while ((e = z.getNextEntry()) != null) {
+                      String n = e.getName();
+                      if (n.equals("xl/sharedStrings.xml")) shared = readAll(z);
+                      else if (n.startsWith("xl/worksheets/sheet") && n.endsWith(".xml")) sheets.put(n, readAll(z));
+                  }
+                  if (sheets.isEmpty()) throw new Exception("Sheet tidak ditemukan");
+
+                  List<String> ss = new ArrayList<>();
+                  if (shared != null) {
+                      XmlPullParser p = XmlPullParserFactory.newInstance().newPullParser();
+                      p.setInput(new ByteArrayInputStream(shared), "UTF-8");
+                      StringBuilder sb = null;
+                      int ev = p.getEventType();
+                      while (ev != XmlPullParser.END_DOCUMENT) {
+                          if (ev == XmlPullParser.START_TAG) {
+                              if (p.getName().equals("si")) sb = new StringBuilder();
+                              else if (p.getName().equals("t") && sb != null) sb.append(p.nextText());
+                          } else if (ev == XmlPullParser.END_TAG && p.getName().equals("si") && sb != null) {
+                              ss.add(sb.toString());
+                              sb = null;
+                          }
+                          ev = p.next();
+                      }
+                  }
+
+                  byte[] sheet = sheets.values().iterator().next();
+                  XmlPullParser p = XmlPullParserFactory.newInstance().newPullParser();
+                  p.setInput(new ByteArrayInputStream(sheet), "UTF-8");
+                  List<List<String>> rows = new ArrayList<>();
+                  List<String> row = null;
+                  String type = null, cur = null;
+                  int col = 0;
+                  int ev = p.getEventType();
+                  while (ev != XmlPullParser.END_DOCUMENT) {
+                      if (ev == XmlPullParser.START_TAG) {
+                          String n = p.getName();
+                          if (n.equals("row")) row = new ArrayList<>();
+                          else if (n.equals("c")) {
+                              type = p.getAttributeValue(null, "t");
+                              col = colIndex(p.getAttributeValue(null, "r"));
+                              cur = null;
+                          } else if (n.equals("v")) cur = p.nextText();
+                          else if (n.equals("t")) cur = (cur == null ? "" : cur) + p.nextText();
+                      } else if (ev == XmlPullParser.END_TAG) {
+                          String n = p.getName();
+                          if (n.equals("c") && row != null) {
+                              String v = cur == null ? "" : cur;
+                              if ("s".equals(type)) {
+                                  try { v = ss.get(Integer.parseInt(v.trim())); } catch (Exception ex) { }
+                              } else if (type == null || "n".equals(type)) {
+                                  try {
+                                      double dv = Double.parseDouble(v);
+                                      if (dv == Math.rint(dv) && Math.abs(dv) < 1e15) v = String.valueOf((long) dv);
+                                  } catch (Exception ex) { }
+                              }
+                              while (row.size() < col) row.add("");
+                              if (row.size() == col) row.add(v); else row.set(col, v);
+                          } else if (n.equals("row") && row != null) {
+                              boolean empty = true;
+                              for (String s : row) if (!s.isEmpty()) { empty = false; break; }
+                              if (!empty) rows.add(row);
+                              row = null;
+                          }
+                      }
+                      ev = p.next();
+                  }
+                  return rows;
+              }
+
+              int colIndex(String ref) {
+                  int n = 0;
+                  if (ref == null) return 0;
+                  for (int i = 0; i < ref.length(); i++) {
+                      char ch = ref.charAt(i);
+                      if (ch >= 'A' && ch <= 'Z') n = n * 26 + (ch - 'A' + 1); else break;
+                  }
+                  return Math.max(0, n - 1);
+              }
+
+              // ---------- bikin PDF ----------
+              float[] w;
+              float rh, ts;
+              Paint tp, bp, lp, fp;
+              static final int PW = 842, PH = 595, M = 20;
+
+              byte[] makePdf(List<List<String>> rows) throws Exception {
+                  int cols = 0;
+                  for (List<String> r : rows) cols = Math.max(cols, r.size());
+                  Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  m.setTextSize(8);
+                  w = new float[cols];
+                  for (int i = 0; i < Math.min(rows.size(), 300); i++) {
+                      List<String> r = rows.get(i);
+                      for (int c = 0; c < r.size(); c++) w[c] = Math.max(w[c], m.measureText(r.get(c)));
+                  }
+                  float sum = 0;
+                  for (int c = 0; c < cols; c++) { w[c] = Math.min(w[c] + 8, 180); sum += w[c]; }
+                  float s = Math.min(1f, (PW - 2f * M) / sum);
+                  ts = Math.max(3f, 8 * s);
+                  for (int c = 0; c < cols; c++) w[c] *= s;
+                  tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  tp.setTextSize(ts);
+                  bp = new Paint(tp);
+                  bp.setFakeBoldText(true);
+                  lp = new Paint();
+                  lp.setStyle(Paint.Style.STROKE);
+                  lp.setColor(0xFF888888);
+                  lp.setStrokeWidth(0.4f);
+                  fp = new Paint();
+                  fp.setColor(0xFFDDDDDD);
+                  rh = ts * 2f;
+                  int perPage = (int) ((PH - 2 * M) / rh);
+
+                  PdfDocument doc = new PdfDocument();
+                  int idx = 1, i = 1;
+                  do {
+                      PdfDocument.Page pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, idx++).create());
+                      Canvas cv = pg.getCanvas();
+                      float y = M;
+                      drawRow(cv, rows.get(0), y, true);
+                      y += rh;
+                      for (int n = 0; n < perPage - 1 && i < rows.size(); n++, i++) {
+                          drawRow(cv, rows.get(i), y, false);
+                          y += rh;
+                      }
+                      doc.finishPage(pg);
+                  } while (i < rows.size());
+                  ByteArrayOutputStream out = new ByteArrayOutputStream();
+                  doc.writeTo(out);
+                  doc.close();
+                  return out.toByteArray();
+              }
+
+              void drawRow(Canvas cv, List<String> row, float y, boolean head) {
+                  float x = M;
+                  for (int c = 0; c < w.length; c++) {
+                      if (head) cv.drawRect(x, y, x + w[c], y + rh, fp);
+                      cv.drawRect(x, y, x + w[c], y + rh, lp);
+                      if (c < row.size()) {
+                          cv.save();
+                          cv.clipRect(x, y, x + w[c], y + rh);
+                          cv.drawText(row.get(c), x + 2, y + rh * 0.68f, head ? bp : tp);
+                          cv.restore();
+                      }
+                      x += w[c];
+                  }
+              }
+
+              // ---------- simpan & buka ----------
+              Uri save(byte[] d, String name, String mime) throws Exception {
+                  ContentValues v = new ContentValues();
+                  v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                  v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                  v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                  Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                  try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(d); }
+                  return u;
+              }
+
+              void open(Uri u, String mime) {
+                  runOnUiThread(() -> {
+                      try {
+                          Intent i = new Intent(Intent.ACTION_VIEW);
+                          i.setDataAndType(u, mime);
+                          i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          startActivity(i);
+                      } catch (Exception e) { }
+                  });
+              }
+
+              void toast(String m) {
+                  runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+              }
+
+              static byte[] readAll(InputStream in) throws Exception {
+                  ByteArrayOutputStream o = new ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  int n;
+                  while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                  return o.toByteArray();
+              }
+          }
+          EOF
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alfastore-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
