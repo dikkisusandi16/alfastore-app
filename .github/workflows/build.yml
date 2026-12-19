@@ -101,63 +101,67 @@ jobs:
 
           import android.app.Activity;
           import android.app.Dialog;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.res.ColorStateList;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
-          import android.graphics.pdf.PdfRenderer;
-          import android.os.ParcelFileDescriptor;
-          import android.text.TextUtils;
-          import android.util.LruCache;
-          import android.widget.AbsListView;
-          import android.widget.BaseAdapter;
-          import android.widget.HorizontalScrollView;
-          import android.widget.ImageView;
-          import android.widget.ListView;
-          import java.io.File;
-          import java.io.FileOutputStream;
+          import android.graphics.Canvas;
           import android.graphics.Color;
+          import android.graphics.Paint;
           import android.graphics.PorterDuff;
           import android.graphics.Typeface;
           import android.graphics.drawable.ColorDrawable;
           import android.graphics.drawable.GradientDrawable;
+          import android.graphics.pdf.PdfDocument;
+          import android.graphics.pdf.PdfRenderer;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.os.Message;
+          import android.os.ParcelFileDescriptor;
+          import android.provider.MediaStore;
+          import android.text.TextUtils;
+          import android.util.Base64;
+          import android.util.LruCache;
           import android.view.Gravity;
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.Window;
-          import android.webkit.WebChromeClient;
-          import android.widget.LinearLayout;
-          import android.widget.ProgressBar;
-          import android.widget.TextView;
-          import android.content.ContentValues;
-          import android.content.Intent;
-          import android.graphics.Canvas;
-          import android.graphics.Paint;
-          import android.graphics.pdf.PdfDocument;
-          import android.net.Uri;
-          import android.os.Bundle;
-          import android.os.Environment;
-          import android.provider.MediaStore;
-          import android.util.Base64;
-          import android.content.SharedPreferences;
-          import android.os.Message;
+          import android.view.WindowManager;
           import android.webkit.CookieManager;
-          import android.webkit.WebResourceRequest;
-          import android.widget.FrameLayout;
           import android.webkit.JavascriptInterface;
           import android.webkit.URLUtil;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.AbsListView;
+          import android.widget.BaseAdapter;
+          import android.widget.FrameLayout;
+          import android.widget.HorizontalScrollView;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.ListView;
+          import android.widget.ProgressBar;
+          import android.widget.TextView;
           import android.widget.Toast;
           import org.xmlpull.v1.XmlPullParser;
           import org.xmlpull.v1.XmlPullParserFactory;
           import java.io.ByteArrayInputStream;
           import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
           import java.io.InputStream;
           import java.io.OutputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
           import java.text.SimpleDateFormat;
           import java.util.ArrayList;
+          import java.util.Arrays;
           import java.util.Date;
           import java.util.List;
           import java.util.Locale;
@@ -168,42 +172,46 @@ jobs:
 
           public class MainActivity extends Activity {
               static final String HOME = "https://alfastore.my.id/natal/index.php";
-              WebView web;
-
+              static final int BLUE = 0xFF1E5EFF, NAVY = 0xFF0B1F4D, GRAY = 0xFF6B7A99, SOFT = 0xFFEAF1FF, LINE = 0xFFC9DBFF;
+              static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
               static final String DESKTOP_UA =
                   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
               static final String HOOK_JS =
                   "(function(){if(window.__hk)return;window.__hk=1;window.__blobs={};"
                   + "var o=URL.createObjectURL;URL.createObjectURL=function(b){var u=o.call(URL,b);"
                   + "try{window.__blobs[u]=b;}catch(e){}return u;};})();";
-              boolean desktop = false;
-              TextView modeBtn;
 
+              WebView web;
+              SharedPreferences pref;
+              boolean desktop = false;
+              boolean menuOpen = false;
+              View splash;
+              TextView mainBtn, pillMode;
+              final ArrayList<View> pills = new ArrayList<>();
+
+              // =====================================================================
+              //  UI UTAMA
+              // =====================================================================
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  web = new WebView(this);
-                  getWindow().setStatusBarColor(0xFF1E5EFF);
+                  getWindow().setStatusBarColor(BLUE);
                   getWindow().getDecorView().setSystemUiVisibility(0);
-                  final SharedPreferences pref = getSharedPreferences("app", 0);
+                  pref = getSharedPreferences("app", 0);
                   desktop = pref.getBoolean("desktop", false);
+                  web = new WebView(this);
 
                   FrameLayout frame = new FrameLayout(this);
-                  LinearLayout root = new LinearLayout(this);
-                  root.setOrientation(LinearLayout.VERTICAL);
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
                   final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                  pb.getProgressDrawable().setColorFilter(0xFF1E5EFF, PorterDuff.Mode.SRC_IN);
-                  root.addView(pb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
-                  root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-                  frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-                  modeBtn = text("", 20, Color.WHITE, true);
-                  modeBtn.setGravity(Gravity.CENTER);
-                  modeBtn.setBackground(shapeOval(0xE61E5EFF));
-                  modeBtn.setElevation(dp(6));
-                  FrameLayout.LayoutParams fp2 = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.START);
-                  fp2.setMargins(dp(14), 0, 0, dp(18));
-                  frame.addView(modeBtn, fp2);
+                  pb.setProgressTintList(ColorStateList.valueOf(BLUE));
+                  pb.setProgressBackgroundTintList(ColorStateList.valueOf(0x331E5EFF));
+                  col.addView(pb, new LinearLayout.LayoutParams(MATCH, dp(3)));
+                  col.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+                  frame.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+                  buildMenu(frame);
+                  buildSplash(frame);
                   setContentView(frame);
 
                   WebSettings s = web.getSettings();
@@ -234,7 +242,11 @@ jobs:
                       @Override
                       public void onPageCommitVisible(WebView v, String u) { inject(v); }
                       @Override
-                      public void onPageFinished(WebView v, String u) { inject(v); }
+                      public void onPageFinished(WebView v, String u) { inject(v); hideSplash(); }
+                      @Override
+                      public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                          if (r.isForMainFrame()) showError(v);
+                      }
                   });
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
@@ -269,14 +281,117 @@ jobs:
                   });
                   web.setDownloadListener((url, ua, cd, mime, len) -> handleDownload(url, ua, cd, mime));
 
-                  modeBtn.setOnClickListener(v -> {
+                  splash.postDelayed(this::hideSplash, 12000);
+                  if (b == null) web.loadUrl(HOME);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (menuOpen) setMenu(false);
+                  else if (web.canGoBack()) web.goBack();
+                  else super.onBackPressed();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  CookieManager.getInstance().flush();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  super.onDestroy();
+                  web.destroy();
+              }
+
+              void buildSplash(FrameLayout frame) {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setGravity(Gravity.CENTER);
+                  GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF0A36C9, 0xFF3A8BFF});
+                  box.setBackground(g);
+                  box.setClickable(true);
+                  TextView logo = text("ALFASTORE", 34, Color.WHITE, true);
+                  logo.setLetterSpacing(0.1f);
+                  logo.setGravity(Gravity.CENTER);
+                  TextView sub = text("Memuat data toko...", 14, 0xCCFFFFFF, false);
+                  sub.setGravity(Gravity.CENTER);
+                  sub.setPadding(0, dp(8), 0, dp(26));
+                  ProgressBar spin = new ProgressBar(this);
+                  spin.setIndeterminateTintList(ColorStateList.valueOf(Color.WHITE));
+                  box.addView(logo);
+                  box.addView(sub);
+                  box.addView(spin, new LinearLayout.LayoutParams(dp(36), dp(36)));
+                  frame.addView(box, new FrameLayout.LayoutParams(MATCH, MATCH));
+                  splash = box;
+              }
+
+              void hideSplash() {
+                  if (splash == null || splash.getVisibility() != View.VISIBLE) return;
+                  splash.animate().alpha(0f).setDuration(350).withEndAction(() -> splash.setVisibility(View.GONE)).start();
+              }
+
+              void buildMenu(FrameLayout frame) {
+                  LinearLayout menu = new LinearLayout(this);
+                  menu.setOrientation(LinearLayout.VERTICAL);
+
+                  pillMode = pill("");
+                  pillMode.setOnClickListener(v -> {
+                      setMenu(false);
                       desktop = !desktop;
                       pref.edit().putBoolean("desktop", desktop).apply();
                       applyMode();
                       Toast.makeText(this, desktop ? "Mode Desktop" : "Mode HP", Toast.LENGTH_SHORT).show();
                       web.reload();
                   });
-                  if (b == null) web.loadUrl(HOME);
+                  TextView pillReload = pill("\uD83D\uDD04  Muat ulang");
+                  pillReload.setOnClickListener(v -> { setMenu(false); web.reload(); });
+                  TextView pillHome = pill("\uD83C\uDFE0  Beranda");
+                  pillHome.setOnClickListener(v -> { setMenu(false); web.loadUrl(HOME); });
+
+                  mainBtn = text("\u2630", 22, Color.WHITE, true);
+                  mainBtn.setGravity(Gravity.CENTER);
+                  GradientDrawable oval = new GradientDrawable();
+                  oval.setShape(GradientDrawable.OVAL);
+                  oval.setColor(0xF01E5EFF);
+                  mainBtn.setBackground(oval);
+                  mainBtn.setElevation(dp(6));
+                  mainBtn.setOnClickListener(v -> setMenu(!menuOpen));
+
+                  menu.addView(pillMode);
+                  menu.addView(pillReload);
+                  menu.addView(pillHome);
+                  menu.addView(mainBtn, new LinearLayout.LayoutParams(dp(50), dp(50)));
+                  FrameLayout.LayoutParams lp2 = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.START);
+                  lp2.setMargins(dp(14), 0, 0, dp(18));
+                  frame.addView(menu, lp2);
+              }
+
+              TextView pill(String label) {
+                  TextView t = text(label, 14, NAVY, true);
+                  t.setPadding(dp(16), dp(11), dp(18), dp(11));
+                  t.setBackground(shape(Color.WHITE, 24, LINE));
+                  t.setElevation(dp(4));
+                  t.setVisibility(View.GONE);
+                  LinearLayout.LayoutParams par = new LinearLayout.LayoutParams(WRAP, WRAP);
+                  par.setMargins(0, 0, 0, dp(10));
+                  t.setLayoutParams(par);
+                  pills.add(t);
+                  return t;
+              }
+
+              void setMenu(boolean open) {
+                  menuOpen = open;
+                  mainBtn.setText(open ? "\u2715" : "\u2630");
+                  for (View p : pills) {
+                      if (open) {
+                          p.setAlpha(0f);
+                          p.setVisibility(View.VISIBLE);
+                          p.animate().alpha(1f).setDuration(180).start();
+                      } else {
+                          p.setVisibility(View.GONE);
+                      }
+                  }
               }
 
               void applyMode() {
@@ -290,7 +405,7 @@ jobs:
                       s.setUseWideViewPort(false);
                       s.setLoadWithOverviewMode(false);
                   }
-                  modeBtn.setText(desktop ? "\uD83D\uDCF1" : "\uD83D\uDDA5");
+                  pillMode.setText(desktop ? "\uD83D\uDCF1  Mode HP" : "\uD83D\uDDA5  Mode Desktop");
               }
 
               void inject(WebView v) {
@@ -300,6 +415,19 @@ jobs:
                           + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
                           + "m.setAttribute('content','width=1280');})();", null);
                   }
+              }
+
+              void showError(WebView v) {
+                  String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                      + "<style>body{margin:0;font-family:sans-serif;background:#eef3ff;display:flex;align-items:center;"
+                      + "justify-content:center;height:100vh}.c{background:#fff;border-radius:24px;padding:32px 26px;"
+                      + "text-align:center;width:78%;box-shadow:0 8px 30px rgba(30,94,255,.18)}"
+                      + "h2{color:#0b1f4d;margin:10px 0}p{color:#6b7a99;font-size:14px}"
+                      + "a{display:inline-block;margin-top:14px;background:#1e5eff;color:#fff;text-decoration:none;"
+                      + "padding:13px 30px;border-radius:14px;font-weight:bold}</style></head><body><div class='c'>"
+                      + "<div style='font-size:46px'>\uD83D\uDCE1</div><h2>Tidak ada koneksi</h2>"
+                      + "<p>Periksa internet kamu lalu coba lagi.</p><a href='" + HOME + "'>Coba lagi</a></div></body></html>";
+                  v.loadDataWithBaseURL(HOME, html, "text/html", "utf-8", null);
               }
 
               static boolean isPdfUrl(String u) {
@@ -317,28 +445,12 @@ jobs:
                   });
               }
 
-              GradientDrawable shapeOval(int color) {
-                  GradientDrawable g = new GradientDrawable();
-                  g.setShape(GradientDrawable.OVAL);
-                  g.setColor(color);
-                  return g;
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (web.canGoBack()) web.goBack(); else super.onBackPressed();
-              }
-
-              @Override
-              protected void onPause() {
-                  super.onPause();
-                  CookieManager.getInstance().flush();
-              }
-
-              // ---------- tangkap download ----------
+              // =====================================================================
+              //  TANGKAP DOWNLOAD
+              // =====================================================================
               class Bridge {
                   @JavascriptInterface
-                  public void onBlob(String dataUrl, String name) {
+                  public void onBlob(final String dataUrl, final String name) {
                       new Thread(() -> {
                           try {
                               int i = dataUrl.indexOf(',');
@@ -351,8 +463,10 @@ jobs:
                   public void onError(String m) { toast("Gagal ambil file: " + m); }
               }
 
-              void handleDownload(String url, String ua, String cd, String mime) {
+              void handleDownload(final String url, final String ua, final String cd, String mime) {
                   final String name = URLUtil.guessFileName(url, cd, mime).replace("'", "");
+                  final String ref = web.getUrl();
+                  final String cookie = CookieManager.getInstance().getCookie(url);
                   toast("Memproses file...");
                   if (url.startsWith("blob:")) {
                       String u = url.replace("'", "%27");
@@ -370,16 +484,19 @@ jobs:
                       new Bridge().onBlob(url, name);
                       return;
                   }
-                  final String cookie = CookieManager.getInstance().getCookie(url);
                   new Thread(() -> {
                       try {
                           HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                          c.setInstanceFollowRedirects(true);
                           if (cookie != null) c.setRequestProperty("Cookie", cookie);
                           if (ua != null) c.setRequestProperty("User-Agent", ua);
-                          String ref = web.getUrl();
                           c.setRequestProperty("Referer", ref != null ? ref : HOME);
+                          int code = c.getResponseCode();
+                          if (code >= 400) throw new Exception("Server membalas " + code);
+                          String cd2 = c.getHeaderField("Content-Disposition");
+                          String nm = URLUtil.guessFileName(url, cd2 != null ? cd2 : cd, c.getContentType()).replace("'", "");
                           byte[] d = readAll(c.getInputStream());
-                          process(d, name);
+                          process(d, nm);
                       } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
                   }).start();
               }
@@ -399,16 +516,18 @@ jobs:
                   return false;
               }
 
-              void process(byte[] d, String name) throws Exception {
+              void process(byte[] data, String name) throws Exception {
+                  byte[] d = data;
                   String base = name;
                   String ext = "";
                   int dot = name.lastIndexOf('.');
                   if (dot > 0) { base = name.substring(0, dot); ext = name.substring(dot); }
                   String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
+
                   int pi = pdfStart(d);
                   if (pi >= 0) {
-                      if (pi > 0) d = java.util.Arrays.copyOfRange(d, pi, d.length);
-                      showPdf(d, name.toLowerCase(Locale.US).endsWith(".pdf") ? name : base + ".pdf");
+                      if (pi > 0) d = Arrays.copyOfRange(d, pi, d.length);
+                      showPdf(d, base + ".pdf");
                       return;
                   }
                   if (looksHtml(d)) {
@@ -422,11 +541,13 @@ jobs:
                       runOnUiThread(() -> showOptions(rows, fb, fs));
                   } else {
                       save(d, base + "_" + stamp + ext, "application/octet-stream");
-                      toast("Bukan file .xlsx, disimpan apa adanya di Download");
+                      toast("Bukan PDF/Excel, disimpan apa adanya di Download");
                   }
               }
 
-              // ---------- baca xlsx tanpa library ----------
+              // =====================================================================
+              //  BACA XLSX (tanpa library)
+              // =====================================================================
               List<List<String>> readXlsx(byte[] data) throws Exception {
                   byte[] shared = null;
                   Map<String, byte[]> sheets = new TreeMap<>();
@@ -441,19 +562,19 @@ jobs:
 
                   List<String> ss = new ArrayList<>();
                   if (shared != null) {
-                      XmlPullParser p = XmlPullParserFactory.newInstance().newPullParser();
-                      p.setInput(new ByteArrayInputStream(shared), "UTF-8");
+                      XmlPullParser sp = XmlPullParserFactory.newInstance().newPullParser();
+                      sp.setInput(new ByteArrayInputStream(shared), "UTF-8");
                       StringBuilder sb = null;
-                      int ev = p.getEventType();
+                      int ev = sp.getEventType();
                       while (ev != XmlPullParser.END_DOCUMENT) {
                           if (ev == XmlPullParser.START_TAG) {
-                              if (p.getName().equals("si")) sb = new StringBuilder();
-                              else if (p.getName().equals("t") && sb != null) sb.append(p.nextText());
-                          } else if (ev == XmlPullParser.END_TAG && p.getName().equals("si") && sb != null) {
+                              if (sp.getName().equals("si")) sb = new StringBuilder();
+                              else if (sp.getName().equals("t") && sb != null) sb.append(sp.nextText());
+                          } else if (ev == XmlPullParser.END_TAG && sp.getName().equals("si") && sb != null) {
                               ss.add(sb.toString());
                               sb = null;
                           }
-                          ev = p.next();
+                          ev = sp.next();
                       }
                   }
 
@@ -464,9 +585,9 @@ jobs:
                   List<String> row = null;
                   String type = null, cur = null;
                   int col = 0;
-                  int ev = p.getEventType();
-                  while (ev != XmlPullParser.END_DOCUMENT) {
-                      if (ev == XmlPullParser.START_TAG) {
+                  int ev2 = p.getEventType();
+                  while (ev2 != XmlPullParser.END_DOCUMENT) {
+                      if (ev2 == XmlPullParser.START_TAG) {
                           String n = p.getName();
                           if (n.equals("row")) row = new ArrayList<>();
                           else if (n.equals("c")) {
@@ -475,7 +596,7 @@ jobs:
                               cur = null;
                           } else if (n.equals("v")) cur = p.nextText();
                           else if (n.equals("t")) cur = (cur == null ? "" : cur) + p.nextText();
-                      } else if (ev == XmlPullParser.END_TAG) {
+                      } else if (ev2 == XmlPullParser.END_TAG) {
                           String n = p.getName();
                           if (n.equals("c") && row != null) {
                               String v = cur == null ? "" : cur;
@@ -491,12 +612,12 @@ jobs:
                               if (row.size() == col) row.add(v); else row.set(col, v);
                           } else if (n.equals("row") && row != null) {
                               boolean empty = true;
-                              for (String s : row) if (!s.isEmpty()) { empty = false; break; }
+                              for (String cell : row) if (!cell.isEmpty()) { empty = false; break; }
                               if (!empty) rows.add(row);
                               row = null;
                           }
                       }
-                      ev = p.next();
+                      ev2 = p.next();
                   }
                   return rows;
               }
@@ -511,7 +632,9 @@ jobs:
                   return Math.max(0, n - 1);
               }
 
-              // ---------- bikin PDF ----------
+              // =====================================================================
+              //  BUAT PDF / PNG (memenuhi kertas)
+              // =====================================================================
               float[] w;
               float rh, ts;
               Paint tp, bp, lp, fp;
@@ -519,7 +642,7 @@ jobs:
               static final int M = 12;
 
               int layout(List<List<String>> rows) {
-                  int cols = 0;
+                  int cols = 1;
                   for (List<String> r : rows) cols = Math.max(cols, r.size());
                   Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
                   m.setTextSize(8);
@@ -551,7 +674,6 @@ jobs:
                   return Math.max(2, (int) ((ph - 2 * M) / rh + 0.001f));
               }
 
-              // gambar satu halaman, mulai dari baris "from"; return baris berikutnya
               int drawPage(Canvas cv, List<List<String>> rows, int from, int perPage) {
                   float y = M;
                   drawRow(cv, rows.get(0), y, true);
@@ -562,6 +684,21 @@ jobs:
                       y += rh;
                   }
                   return i;
+              }
+
+              void drawRow(Canvas cv, List<String> row, float y, boolean head) {
+                  float x = M;
+                  for (int c = 0; c < w.length; c++) {
+                      if (head) cv.drawRect(x, y, x + w[c], y + rh, fp);
+                      cv.drawRect(x, y, x + w[c], y + rh, lp);
+                      if (c < row.size()) {
+                          cv.save();
+                          cv.clipRect(x, y, x + w[c], y + rh);
+                          cv.drawText(row.get(c), x + 2, y + rh / 2f + ts * 0.35f, head ? bp : tp);
+                          cv.restore();
+                      }
+                      x += w[c];
+                  }
               }
 
               byte[] makePdf(List<List<String>> rows) throws Exception {
@@ -599,13 +736,13 @@ jobs:
                       n++;
                   } while (i < rows.size());
                   toast((n - 1) + " gambar tersimpan di folder Download");
-                  final float ratio = (float) ph / pw;
+                  final float pageRatio = (float) ph / pw;
                   PageSrc src = new PageSrc() {
                       public int count() { return pages.size(); }
-                      public float ratio(int k) { return ratio; }
+                      public float ratio(int k) { return pageRatio; }
                       public Bitmap render(int k, int w0, int h0) {
-                          byte[] b = pages.get(k);
-                          Bitmap full = BitmapFactory.decodeByteArray(b, 0, b.length);
+                          byte[] bytes = pages.get(k);
+                          Bitmap full = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                           Bitmap sc = Bitmap.createScaledBitmap(full, w0, h0, true);
                           if (sc != full) full.recycle();
                           return sc;
@@ -615,23 +752,9 @@ jobs:
                   showViewer(base + ".png", src, uris, "image/png");
               }
 
-              void drawRow(Canvas cv, List<String> row, float y, boolean head) {
-                  float x = M;
-                  for (int c = 0; c < w.length; c++) {
-                      if (head) cv.drawRect(x, y, x + w[c], y + rh, fp);
-                      cv.drawRect(x, y, x + w[c], y + rh, lp);
-                      if (c < row.size()) {
-                          cv.save();
-                          cv.clipRect(x, y, x + w[c], y + rh);
-                          cv.drawText(row.get(c), x + 2, y + rh / 2f + ts * 0.35f, head ? bp : tp);
-                          cv.restore();
-                      }
-                      x += w[c];
-                  }
-              }
-
-
-              // ---------- tampilan dialog ----------
+              // =====================================================================
+              //  DIALOG PILIHAN (format + orientasi)
+              // =====================================================================
               int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
               GradientDrawable shape(int color, int radiusDp, int stroke) {
@@ -658,18 +781,18 @@ jobs:
                   final Runnable refresh = () -> {
                       for (int i = 0; i < tv.length; i++) {
                           boolean on = state[0] == i;
-                          tv[i].setBackground(shape(on ? 0xFF1E5EFF : 0xFFEAF1FF, 14, on ? 0xFF1E5EFF : 0xFFC9DBFF));
-                          tv[i].setTextColor(on ? Color.WHITE : 0xFF0B1F4D);
+                          tv[i].setBackground(shape(on ? BLUE : SOFT, 14, on ? BLUE : LINE));
+                          tv[i].setTextColor(on ? Color.WHITE : NAVY);
                       }
                   };
                   for (int i = 0; i < labels.length; i++) {
                       final int k = i;
-                      TextView c = text(labels[i], 14, 0xFF0B1F4D, true);
+                      TextView c = text(labels[i], 14, NAVY, true);
                       c.setGravity(Gravity.CENTER);
                       c.setPadding(dp(8), dp(14), dp(8), dp(14));
                       c.setOnClickListener(v -> { state[0] = k; refresh.run(); });
                       tv[i] = c;
-                      LinearLayout.LayoutParams par = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                      LinearLayout.LayoutParams par = new LinearLayout.LayoutParams(0, WRAP, 1f);
                       par.setMargins(dp(4), 0, dp(4), 0);
                       row.addView(c, par);
                   }
@@ -686,17 +809,17 @@ jobs:
                   box.setPadding(dp(22), dp(24), dp(22), dp(14));
                   box.setBackground(shape(Color.WHITE, 26, 0));
 
-                  box.addView(text("Simpan Laporan", 21, 0xFF0B1F4D, true));
-                  TextView sub = text((rows.size() - 1) + " baris data siap diubah", 13, 0xFF6B7A99, false);
+                  box.addView(text("Simpan Laporan", 21, NAVY, true));
+                  TextView sub = text((rows.size() - 1) + " baris data siap diubah", 13, GRAY, false);
                   sub.setPadding(0, dp(2), 0, dp(18));
                   box.addView(sub);
 
-                  TextView l1 = text("FORMAT", 11, 0xFF1E5EFF, true);
+                  TextView l1 = text("FORMAT", 11, BLUE, true);
                   l1.setPadding(dp(4), 0, 0, dp(8));
                   box.addView(l1);
                   box.addView(chips(new String[]{"\uD83D\uDCC4  PDF", "\uD83D\uDDBC  Gambar PNG"}, fmt));
 
-                  TextView l2 = text("ORIENTASI", 11, 0xFF1E5EFF, true);
+                  TextView l2 = text("ORIENTASI", 11, BLUE, true);
                   l2.setPadding(dp(4), dp(18), 0, dp(8));
                   box.addView(l2);
                   box.addView(chips(new String[]{"\u2194  Landscape", "\u2195  Portrait"}, ori));
@@ -704,12 +827,12 @@ jobs:
                   TextView ok = text("Simpan", 16, Color.WHITE, true);
                   ok.setGravity(Gravity.CENTER);
                   ok.setPadding(0, dp(15), 0, dp(15));
-                  ok.setBackground(shape(0xFF1E5EFF, 16, 0));
-                  LinearLayout.LayoutParams okp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  ok.setBackground(shape(BLUE, 16, 0));
+                  LinearLayout.LayoutParams okp = new LinearLayout.LayoutParams(MATCH, WRAP);
                   okp.setMargins(dp(4), dp(24), dp(4), 0);
                   box.addView(ok, okp);
 
-                  TextView cancel = text("Batal", 14, 0xFF6B7A99, false);
+                  TextView cancel = text("Batal", 14, GRAY, false);
                   cancel.setGravity(Gravity.CENTER);
                   cancel.setPadding(0, dp(14), 0, dp(6));
                   cancel.setOnClickListener(v -> dlg.dismiss());
@@ -723,11 +846,8 @@ jobs:
                           try {
                               pw = land ? 842 : 595;
                               ph = land ? 595 : 842;
-                              if (f == 0) {
-                                  showPdf(makePdf(rows), fb + "_" + fs + ".pdf");
-                              } else {
-                                  makePngs(rows, fb, fs);
-                              }
+                              if (f == 0) showPdf(makePdf(rows), fb + "_" + fs + ".pdf");
+                              else makePngs(rows, fb, fs);
                           } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
                       }).start();
                   });
@@ -735,11 +855,12 @@ jobs:
                   dlg.setContentView(box);
                   dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                   dlg.show();
-                  dlg.getWindow().setLayout(Math.min((int) (getResources().getDisplayMetrics().widthPixels * 0.9), dp(420)),
-                      ViewGroup.LayoutParams.WRAP_CONTENT);
+                  dlg.getWindow().setLayout(Math.min((int) (getResources().getDisplayMetrics().widthPixels * 0.9), dp(420)), WRAP);
               }
 
-              // ---------- penampil layar penuh (PDF & gambar) ----------
+              // =====================================================================
+              //  PENAMPIL LAYAR PENUH (PDF & gambar)
+              // =====================================================================
               interface PageSrc {
                   int count();
                   float ratio(int i);
@@ -760,15 +881,15 @@ jobs:
                       try (FileOutputStream fo = new FileOutputStream(tmp)) { fo.write(d); }
                       final ParcelFileDescriptor pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
                       final PdfRenderer pr = new PdfRenderer(pfd);
-                      final float[] ratio = new float[pr.getPageCount()];
-                      for (int i = 0; i < ratio.length; i++) {
+                      final float[] ratios = new float[pr.getPageCount()];
+                      for (int i = 0; i < ratios.length; i++) {
                           PdfRenderer.Page pg = pr.openPage(i);
-                          ratio[i] = (float) pg.getHeight() / pg.getWidth();
+                          ratios[i] = (float) pg.getHeight() / pg.getWidth();
                           pg.close();
                       }
                       PageSrc src = new PageSrc() {
-                          public int count() { return ratio.length; }
-                          public float ratio(int i) { return ratio[i]; }
+                          public int count() { return ratios.length; }
+                          public float ratio(int i) { return ratios[i]; }
                           public Bitmap render(int i, int w0, int h0) {
                               Bitmap bm = Bitmap.createBitmap(w0, h0, Bitmap.Config.ARGB_8888);
                               bm.eraseColor(Color.WHITE);
@@ -790,128 +911,143 @@ jobs:
 
               void showViewer(final String fname, final PageSrc src, final ArrayList<Uri> uris, final String mime) {
                   runOnUiThread(() -> {
-                    try {
-                      final int n = src.count();
-                      final float[] ratio = new float[n];
-                      for (int i = 0; i < n; i++) ratio[i] = src.ratio(i);
-                      final int screenW = getResources().getDisplayMetrics().widthPixels;
-                      final float[] zooms = {1f, 1.5f, 2f};
-                      final int[] zi = {0};
-                      final int[] wpx = {screenW};
-                      final LruCache<Integer, Bitmap> cache = new LruCache<Integer, Bitmap>(60 * 1024 * 1024) {
-                          @Override protected int sizeOf(Integer k, Bitmap b) { return b.getByteCount(); }
-                      };
+                      try {
+                          final int n = src.count();
+                          final float[] ratio = new float[n];
+                          for (int i = 0; i < n; i++) ratio[i] = src.ratio(i);
+                          final int screenW = getResources().getDisplayMetrics().widthPixels;
+                          final float[] zooms = {1f, 1.5f, 2f};
+                          final int[] zi = {0};
+                          final int[] wpx = {screenW};
+                          final LruCache<Integer, Bitmap> cache = new LruCache<Integer, Bitmap>(60 * 1024 * 1024) {
+                              @Override
+                              protected int sizeOf(Integer k, Bitmap b) { return b.getByteCount(); }
+                          };
 
-                      final Dialog dlg = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
-                      dlg.getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                          android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                      LinearLayout root = new LinearLayout(this);
-                      root.setOrientation(LinearLayout.VERTICAL);
-                      root.setBackgroundColor(0xFF111827);
+                          final Dialog dlg = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+                          dlg.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                              WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                          LinearLayout root = new LinearLayout(this);
+                          root.setOrientation(LinearLayout.VERTICAL);
+                          root.setBackgroundColor(0xFF111827);
 
-                      LinearLayout bar = new LinearLayout(this);
-                      bar.setOrientation(LinearLayout.HORIZONTAL);
-                      bar.setGravity(Gravity.CENTER_VERTICAL);
-                      bar.setBackgroundColor(0xFF1E5EFF);
-                      bar.setPadding(dp(6), dp(2), dp(6), dp(2));
-                      TextView x = text("\u2715", 20, Color.WHITE, true);
-                      x.setPadding(dp(12), dp(10), dp(12), dp(10));
-                      x.setOnClickListener(v -> dlg.dismiss());
-                      TextView title = text(fname, 15, Color.WHITE, true);
-                      title.setSingleLine(true);
-                      title.setEllipsize(TextUtils.TruncateAt.END);
-                      TextView minus = text("\u2212", 24, Color.WHITE, true);
-                      TextView plus = text("+", 24, Color.WHITE, true);
-                      TextView share = text("\u2197", 22, Color.WHITE, true);
-                      for (TextView t : new TextView[]{minus, plus, share}) t.setPadding(dp(12), dp(8), dp(12), dp(8));
-                      bar.addView(x);
-                      bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                      bar.addView(minus);
-                      bar.addView(plus);
-                      bar.addView(share);
-                      root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                          LinearLayout bar = new LinearLayout(this);
+                          bar.setOrientation(LinearLayout.HORIZONTAL);
+                          bar.setGravity(Gravity.CENTER_VERTICAL);
+                          bar.setBackgroundColor(BLUE);
+                          bar.setPadding(dp(6), dp(2), dp(6), dp(2));
+                          TextView close = text("\u2715", 20, Color.WHITE, true);
+                          close.setPadding(dp(12), dp(10), dp(12), dp(10));
+                          close.setOnClickListener(v -> dlg.dismiss());
+                          TextView title = text(fname, 15, Color.WHITE, true);
+                          title.setSingleLine(true);
+                          title.setEllipsize(TextUtils.TruncateAt.END);
+                          final TextView counter = text("1/" + n, 13, 0xCCFFFFFF, false);
+                          counter.setPadding(dp(8), 0, dp(4), 0);
+                          TextView minus = text("\u2212", 24, Color.WHITE, true);
+                          TextView plus = text("+", 24, Color.WHITE, true);
+                          TextView share = text("\u2197", 22, Color.WHITE, true);
+                          minus.setPadding(dp(12), dp(8), dp(12), dp(8));
+                          plus.setPadding(dp(12), dp(8), dp(12), dp(8));
+                          share.setPadding(dp(12), dp(8), dp(12), dp(8));
+                          bar.addView(close);
+                          bar.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                          bar.addView(counter);
+                          bar.addView(minus);
+                          bar.addView(plus);
+                          bar.addView(share);
+                          root.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-                      final ListView lv = new ListView(this);
-                      lv.setDivider(new ColorDrawable(0xFF111827));
-                      lv.setDividerHeight(dp(3));
-                      lv.setBackgroundColor(0xFF111827);
-                      final BaseAdapter ad = new BaseAdapter() {
-                          @Override public int getCount() { return n; }
-                          @Override public Object getItem(int p) { return null; }
-                          @Override public long getItemId(int p) { return p; }
-                          @Override public View getView(int pos, View cv, ViewGroup parent) {
-                              ImageView iv = cv instanceof ImageView ? (ImageView) cv : new ImageView(MainActivity.this);
-                              int w0 = wpx[0];
-                              int h = Math.max(1, Math.round(w0 * ratio[pos]));
-                              iv.setBackgroundColor(Color.WHITE);
-                              iv.setLayoutParams(new AbsListView.LayoutParams(w0, h));
-                              Bitmap bm = cache.get(pos);
-                              if (bm == null) {
-                                  try {
-                                      bm = src.render(pos, w0, h);
-                                      cache.put(pos, bm);
-                                  } catch (Exception e) { }
+                          final ListView lv = new ListView(this);
+                          lv.setDivider(new ColorDrawable(0xFF111827));
+                          lv.setDividerHeight(dp(3));
+                          lv.setBackgroundColor(0xFF111827);
+                          final BaseAdapter ad = new BaseAdapter() {
+                              @Override public int getCount() { return n; }
+                              @Override public Object getItem(int p) { return null; }
+                              @Override public long getItemId(int p) { return p; }
+                              @Override public View getView(int pos, View cv, ViewGroup parent) {
+                                  ImageView iv = cv instanceof ImageView ? (ImageView) cv : new ImageView(MainActivity.this);
+                                  int w0 = wpx[0];
+                                  int h = Math.max(1, Math.round(w0 * ratio[pos]));
+                                  iv.setBackgroundColor(Color.WHITE);
+                                  iv.setLayoutParams(new AbsListView.LayoutParams(w0, h));
+                                  Bitmap bm = cache.get(pos);
+                                  if (bm == null) {
+                                      try {
+                                          bm = src.render(pos, w0, h);
+                                          cache.put(pos, bm);
+                                      } catch (Exception e) { }
+                                  }
+                                  iv.setImageBitmap(bm);
+                                  return iv;
                               }
-                              iv.setImageBitmap(bm);
-                              return iv;
-                          }
-                      };
-                      lv.setAdapter(ad);
-                      final HorizontalScrollView hs = new HorizontalScrollView(this);
-                      hs.addView(lv, new ViewGroup.LayoutParams(wpx[0], ViewGroup.LayoutParams.MATCH_PARENT));
-                      root.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-                      final Runnable applyZoom = () -> {
-                          wpx[0] = Math.round(screenW * zooms[zi[0]]);
-                          cache.evictAll();
-                          lv.setLayoutParams(new ViewGroup.LayoutParams(wpx[0], ViewGroup.LayoutParams.MATCH_PARENT));
-                          ad.notifyDataSetChanged();
-                      };
-                      plus.setOnClickListener(v -> { if (zi[0] < zooms.length - 1) { zi[0]++; applyZoom.run(); } });
-                      minus.setOnClickListener(v -> { if (zi[0] > 0) { zi[0]--; applyZoom.run(); } });
-                      share.setOnClickListener(v -> {
-                          if (uris.isEmpty()) { toast("File belum tersimpan"); return; }
-                          try {
-                              Intent it;
-                              if (uris.size() == 1) {
-                                  it = new Intent(Intent.ACTION_SEND);
-                                  it.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-                              } else {
-                                  it = new Intent(Intent.ACTION_SEND_MULTIPLE);
-                                  it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                          };
+                          lv.setAdapter(ad);
+                          lv.setOnScrollListener(new AbsListView.OnScrollListener() {
+                              @Override public void onScrollStateChanged(AbsListView view, int state) { }
+                              @Override public void onScroll(AbsListView view, int first, int vis, int total) {
+                                  counter.setText((first + 1) + "/" + n);
                               }
-                              it.setType(mime);
-                              it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                              startActivity(Intent.createChooser(it, "Bagikan"));
-                          } catch (Exception e) { toast("Gagal membagikan"); }
-                      });
+                          });
+                          final HorizontalScrollView hs = new HorizontalScrollView(this);
+                          hs.addView(lv, new ViewGroup.LayoutParams(wpx[0], MATCH));
+                          root.addView(hs, new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
-                      dlg.setOnDismissListener(di -> {
-                          cache.evictAll();
-                          src.close();
-                      });
-                      dlg.setContentView(root);
-                      dlg.show();
-                      dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                    } catch (Throwable t) {
-                      toast("Penampil gagal (" + t.getClass().getSimpleName() + "), dibuka lewat aplikasi lain");
-                      if (!uris.isEmpty()) open(uris.get(0), mime);
-                    }
+                          final Runnable applyZoom = () -> {
+                              wpx[0] = Math.round(screenW * zooms[zi[0]]);
+                              cache.evictAll();
+                              lv.setLayoutParams(new ViewGroup.LayoutParams(wpx[0], MATCH));
+                              ad.notifyDataSetChanged();
+                          };
+                          plus.setOnClickListener(v -> { if (zi[0] < zooms.length - 1) { zi[0]++; applyZoom.run(); } });
+                          minus.setOnClickListener(v -> { if (zi[0] > 0) { zi[0]--; applyZoom.run(); } });
+                          share.setOnClickListener(v -> {
+                              if (uris.isEmpty()) { toast("File belum tersimpan"); return; }
+                              try {
+                                  Intent it;
+                                  if (uris.size() == 1) {
+                                      it = new Intent(Intent.ACTION_SEND);
+                                      it.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                                  } else {
+                                      it = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                                      it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                                  }
+                                  it.setType(mime);
+                                  it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  startActivity(Intent.createChooser(it, "Bagikan"));
+                              } catch (Exception e) { toast("Gagal membagikan"); }
+                          });
+
+                          dlg.setOnDismissListener(di -> {
+                              cache.evictAll();
+                              src.close();
+                          });
+                          dlg.setContentView(root);
+                          dlg.show();
+                          dlg.getWindow().setLayout(MATCH, MATCH);
+                      } catch (Throwable t) {
+                          toast("Penampil gagal (" + t.getClass().getSimpleName() + "), dibuka lewat aplikasi lain");
+                          if (!uris.isEmpty()) open(uris.get(0), mime);
+                      }
                   });
               }
 
-              // ---------- simpan & buka ----------
+              // =====================================================================
+              //  SIMPAN & UTIL
+              // =====================================================================
               Uri save(byte[] d, String name, String mime) throws Exception {
                   ContentValues v = new ContentValues();
                   v.put(MediaStore.Downloads.DISPLAY_NAME, name);
                   v.put(MediaStore.Downloads.MIME_TYPE, mime);
                   v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                   Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                  if (u == null) throw new Exception("Tidak bisa membuat file di Download");
                   try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(d); }
                   return u;
               }
 
-              void open(Uri u, String mime) {
+              void open(final Uri u, final String mime) {
                   runOnUiThread(() -> {
                       try {
                           Intent i = new Intent(Intent.ACTION_VIEW);
@@ -922,7 +1058,7 @@ jobs:
                   });
               }
 
-              void toast(String m) {
+              void toast(final String m) {
                   runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
               }
 
