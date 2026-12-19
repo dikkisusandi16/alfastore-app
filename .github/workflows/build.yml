@@ -47,6 +47,8 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET" />
               <application
                   android:label="Alfastore"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
                   <activity
@@ -61,11 +63,45 @@ jobs:
               </application>
           </manifest>
           EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher_background.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#1E5EFF" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#3B7BFF" android:pathData="M0,108 L108,40 L108,108 Z" />
+          </vector>
+          EOF
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M32,46 L76,46 L79,82 Q79,86 75,86 L33,86 Q29,86 29,82 Z" />
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+                  android:pathData="M43,50 L43,42 A11,11 0 0 1 65,42 L65,50" />
+              <path android:strokeColor="#1E5EFF" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+                  android:pathData="M54,57 L54,72 M46,65 L54,73 L62,65" />
+          </vector>
+          EOF
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
           mkdir -p app/src/main/java/id/my/alfa/app
           cat > app/src/main/java/id/my/alfa/app/MainActivity.java <<'EOF'
           package id.my.alfa.app;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.graphics.Bitmap;
+          import android.graphics.Color;
           import android.content.ContentValues;
           import android.content.Intent;
           import android.graphics.Canvas;
@@ -186,11 +222,26 @@ jobs:
                   if (dot > 0) { base = name.substring(0, dot); ext = name.substring(dot); }
                   String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
                   if (d.length > 4 && d[0] == 'P' && d[1] == 'K') {
-                      List<List<String>> rows = readXlsx(d);
+                      final List<List<String>> rows = readXlsx(d);
                       if (rows.isEmpty()) throw new Exception("Excel kosong");
-                      Uri u = save(makePdf(rows), base + "_" + stamp + ".pdf", "application/pdf");
-                      toast("PDF tersimpan di folder Download");
-                      open(u, "application/pdf");
+                      final String fb = base, fs = stamp;
+                      runOnUiThread(() -> new AlertDialog.Builder(this)
+                          .setTitle("Simpan sebagai?")
+                          .setItems(new String[]{"PDF", "Gambar (PNG)"}, (dlg, which) ->
+                              new Thread(() -> {
+                                  try {
+                                      if (which == 0) {
+                                          Uri u = save(makePdf(rows), fb + "_" + fs + ".pdf", "application/pdf");
+                                          toast("PDF tersimpan di folder Download");
+                                          open(u, "application/pdf");
+                                      } else {
+                                          Uri u = makePngs(rows, fb, fs);
+                                          open(u, "image/png");
+                                      }
+                                  } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
+                              }).start())
+                          .setNegativeButton("Batal", null)
+                          .show());
                   } else {
                       save(d, base + "_" + stamp + ext, "application/octet-stream");
                       toast("Bukan file .xlsx, disimpan apa adanya di Download");
@@ -288,7 +339,7 @@ jobs:
               Paint tp, bp, lp, fp;
               static final int PW = 842, PH = 595, M = 20;
 
-              byte[] makePdf(List<List<String>> rows) throws Exception {
+              int layout(List<List<String>> rows) {
                   int cols = 0;
                   for (List<String> r : rows) cols = Math.max(cols, r.size());
                   Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -305,6 +356,7 @@ jobs:
                   for (int c = 0; c < cols; c++) w[c] *= s;
                   tp = new Paint(Paint.ANTI_ALIAS_FLAG);
                   tp.setTextSize(ts);
+                  tp.setColor(Color.BLACK);
                   bp = new Paint(tp);
                   bp.setFakeBoldText(true);
                   lp = new Paint();
@@ -314,26 +366,56 @@ jobs:
                   fp = new Paint();
                   fp.setColor(0xFFDDDDDD);
                   rh = ts * 2f;
-                  int perPage = (int) ((PH - 2 * M) / rh);
+                  return (int) ((PH - 2 * M) / rh);
+              }
 
+              // gambar satu halaman, mulai dari baris "from"; return baris berikutnya
+              int drawPage(Canvas cv, List<List<String>> rows, int from, int perPage) {
+                  float y = M;
+                  drawRow(cv, rows.get(0), y, true);
+                  y += rh;
+                  int i = from;
+                  for (int n = 0; n < perPage - 1 && i < rows.size(); n++, i++) {
+                      drawRow(cv, rows.get(i), y, false);
+                      y += rh;
+                  }
+                  return i;
+              }
+
+              byte[] makePdf(List<List<String>> rows) throws Exception {
+                  int per = layout(rows);
                   PdfDocument doc = new PdfDocument();
                   int idx = 1, i = 1;
                   do {
                       PdfDocument.Page pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, idx++).create());
-                      Canvas cv = pg.getCanvas();
-                      float y = M;
-                      drawRow(cv, rows.get(0), y, true);
-                      y += rh;
-                      for (int n = 0; n < perPage - 1 && i < rows.size(); n++, i++) {
-                          drawRow(cv, rows.get(i), y, false);
-                          y += rh;
-                      }
+                      i = drawPage(pg.getCanvas(), rows, i, per);
                       doc.finishPage(pg);
                   } while (i < rows.size());
                   ByteArrayOutputStream out = new ByteArrayOutputStream();
                   doc.writeTo(out);
                   doc.close();
                   return out.toByteArray();
+              }
+
+              Uri makePngs(List<List<String>> rows, String base, String stamp) throws Exception {
+                  int per = layout(rows);
+                  int i = 1, n = 1;
+                  Uri first = null;
+                  do {
+                      Bitmap bm = Bitmap.createBitmap(PW * 2, PH * 2, Bitmap.Config.ARGB_8888);
+                      Canvas cv = new Canvas(bm);
+                      cv.drawColor(Color.WHITE);
+                      cv.scale(2f, 2f);
+                      i = drawPage(cv, rows, i, per);
+                      ByteArrayOutputStream o = new ByteArrayOutputStream();
+                      bm.compress(Bitmap.CompressFormat.PNG, 100, o);
+                      bm.recycle();
+                      Uri u = save(o.toByteArray(), base + "_" + stamp + "_" + n + ".png", "image/png");
+                      if (first == null) first = u;
+                      n++;
+                  } while (i < rows.size());
+                  toast((n - 1) + " gambar tersimpan di folder Download");
+                  return first;
               }
 
               void drawRow(Canvas cv, List<String> row, float y, boolean head) {
