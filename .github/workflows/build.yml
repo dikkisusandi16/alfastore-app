@@ -85,7 +85,7 @@ jobs:
           h.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647';
           document.body.appendChild(h);
           var r=h.attachShadow({mode:'open'});
-          r.innerHTML='<style>div.w{position:absolute;left:0;top:0;right:0;bottom:0;overflow:auto;background:#f2f4f7;color:#111;font:15px sans-serif;padding:14px}button,input,textarea{font:inherit;box-sizing:border-box;margin:4px 0}textarea,input.t{width:100%;padding:8px}button{padding:10px 14px;border:0;border-radius:8px;background:#1565c0;color:#fff;margin-right:6px}img{width:100%;max-width:480px;display:block;border:1px solid #ccc;margin:8px 0}</style><div class="w"><button id="x">Tutup</button><input class="t" id="j" placeholder="Judul (boleh kosong)"><textarea id="d" rows="6" placeholder="Tempel data dari Excel di sini"></textarea><div>Atau pilih file Excel: <input type="file" id="f" accept=".xlsx,.xls,.csv"></div><button id="t">Tempel Salinan → Gambar</button><button id="g">Buat Gambar</button><div id="o"></div><h3>Riwayat unduhan</h3><div id="l"></div></div>';
+          r.innerHTML='<style>div.w{position:absolute;left:0;top:0;right:0;bottom:0;overflow:auto;background:#f2f4f7;color:#111;font:15px sans-serif;padding:14px}button,input,textarea{font:inherit;box-sizing:border-box;margin:4px 0}textarea,input.t{width:100%;padding:8px}button{padding:10px 14px;border:0;border-radius:8px;background:#1565c0;color:#fff;margin-right:6px}img{width:100%;max-width:480px;display:block;border:1px solid #ccc;margin:8px 0}</style><div class="w"><button id="x">❌ Tutup</button><input class="t" id="j" placeholder="Judul (boleh kosong)"><textarea id="d" rows="6" placeholder="Tempel data dari Excel di sini"></textarea><div>Atau pilih file Excel: <input type="file" id="f" accept=".xlsx,.xls,.csv"></div><button id="t">📋 Tempel Salinan → Gambar</button><button id="g">🖼️ Buat Gambar</button><div id="o"></div><h3>🕘 Riwayat gambar</h3><div id="l"></div></div>';
           function q(i){return r.getElementById(i);}
           q('d').value=sel;
           q('x').onclick=function(){h.remove();if(window.AndroidSave)AndroidSave.close();};
@@ -125,7 +125,7 @@ jobs:
           var name=(title||'tabel').replace(/[^\w-]+/g,'_')+'_'+Date.now()+(pages>1?'_hal'+(p+1):'')+'.png';
           var im=document.createElement('img');im.src=u;
           q('o').appendChild(im);
-          q('o').appendChild(btn('Unduh Gambar'+(pages>1?' hal '+(p+1):''),function(){save(u,name);db(function(m){store(m).put({id:Date.now(),n:name,u:u}).onsuccess=list;});}));
+          q('o').appendChild(btn('⬇️ Unduh Gambar'+(pages>1?' hal '+(p+1):''),function(){save(u,name);db(function(m){store(m).put({id:Date.now(),n:name,u:u}).onsuccess=list;});}));
           })(p);}
           }
           function parse(t){return t.replace(/\r/g,'').split('\n').filter(function(s){return s.trim();}).map(function(s){return s.split('\t').map(function(v){return v.trim();});});}
@@ -197,27 +197,17 @@ jobs:
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   web = new WebView(this);
-                  android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+                  android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+                  root.setOrientation(android.widget.LinearLayout.VERTICAL);
                   root.setFitsSystemWindows(true);
-                  root.addView(web);
-                  android.widget.Button tool = new android.widget.Button(this);
-                  tool.setText("Excel → Gambar");
-                  tool.setOnClickListener(x -> openTool(null, null));
-                  android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.END);
-                  lp.setMargins(0, 0, 24, 24);
-                  root.addView(tool, lp);
-                  android.widget.Button js = new android.widget.Button(this);
-                  js.setText("Link JS");
-                  js.setOnClickListener(x -> showScripts());
-                  android.widget.FrameLayout.LayoutParams left = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.START);
-                  left.setMargins(24, 0, 0, 24);
-                  root.addView(js, left);
-                  android.widget.Button hist = new android.widget.Button(this);
-                  hist.setText("Unduhan");
-                  hist.setOnClickListener(x -> showDownloads());
-                  android.widget.FrameLayout.LayoutParams mid = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
-                  mid.setMargins(0, 0, 0, 24);
-                  root.addView(hist, mid);
+                  root.addView(web, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+                  android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
+                  addButton(bar, "🏠 Beranda", () -> web.loadUrl(HOME));
+                  addButton(bar, "🔄 Muat", () -> web.reload());
+                  addButton(bar, "📋 Tempel JS", () -> showScripts());
+                  addButton(bar, "🖼️ Gambar", () -> openTool(null, null));
+                  addButton(bar, "📂 Unduhan", () -> showDownloads());
+                  root.addView(bar);
                   setContentView(root);
 
                   WebSettings s = web.getSettings();
@@ -261,7 +251,7 @@ jobs:
                                   out.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), android.util.Base64.DEFAULT));
                               }
                               remember(n, mime, uri.toString());
-                                  String done = "Tersimpan di folder Download: " + n;
+                                  String done = "✅ Tersimpan di folder Download: " + n;
                               runOnUiThread(() -> toast(done));
                           } catch (Exception e) { fail(); }
                       }
@@ -315,11 +305,21 @@ jobs:
                       req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
                       long id = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
                       remember(name, mime, "dm:" + id);
-                      toast("Mengunduh " + name);
+                      toast("⬇️ Mengunduh " + name);
                   });
 
                   requestPermissions(new String[]{Manifest.permission.CAMERA}, 2);
                   if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+              }
+
+              private void addButton(android.widget.LinearLayout bar, String text, Runnable action) {
+                  android.widget.Button b = new android.widget.Button(this);
+                  b.setText(text.replaceFirst(" ", "\n"));
+                  b.setAllCaps(false);
+                  b.setTextSize(11);
+                  b.setPadding(0, 0, 0, 0);
+                  b.setOnClickListener(x -> action.run());
+                  bar.addView(b, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
               }
 
               private void showScripts() {
@@ -331,7 +331,7 @@ jobs:
                   android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
                       .setTitle(names.length == 0 ? "Belum ada link JS" : "Ketuk: jalankan. Tahan: hapus")
                       .setView(list)
-                      .setPositiveButton("Tambah", (a, b) -> addScript())
+                      .setPositiveButton("➕ Tambah", (a, b) -> addScript())
                       .setNegativeButton("Tutup", null)
                       .show();
                   list.setOnItemClickListener((a, v, i, id) -> {
@@ -352,6 +352,11 @@ jobs:
                   android.widget.EditText code = new android.widget.EditText(this);
                   code.setHint("Tempel link javascript: di sini");
                   code.setMaxLines(6);
+                  android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+                  if (clip != null && clip.getItemCount() > 0) {
+                      String copied = String.valueOf(clip.getItemAt(0).coerceToText(this)).trim();
+                      if (copied.startsWith("javascript:")) code.setText(copied);
+                  }
                   android.widget.LinearLayout box = new android.widget.LinearLayout(this);
                   box.setOrientation(android.widget.LinearLayout.VERTICAL);
                   box.addView(name);
@@ -359,7 +364,7 @@ jobs:
                   new android.app.AlertDialog.Builder(this)
                       .setTitle("Tambah link JS")
                       .setView(box)
-                      .setPositiveButton("Simpan", (a, b) -> {
+                      .setPositiveButton("💾 Simpan", (a, b) -> {
                           String n = name.getText().toString().trim();
                           String c = code.getText().toString().trim();
                           if (n.isEmpty() || c.isEmpty()) { toast("Nama dan link harus diisi"); return; }
@@ -441,7 +446,7 @@ jobs:
                                   out.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), android.util.Base64.DEFAULT));
                               }
                               remember(name, "image/png", uri.toString());
-                              runOnUiThread(() -> toast("Tersimpan di Galeri, folder CIBILI"));
+                              runOnUiThread(() -> toast("✅ Tersimpan di Galeri, folder CIBILI"));
                           } catch (Exception e) {
                               runOnUiThread(() -> toast("Gagal menyimpan gambar"));
                           }
