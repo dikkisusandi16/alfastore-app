@@ -192,6 +192,7 @@ jobs:
               private static final String HOME = "https://cibili.store/index.php";
               private WebView web;
               private ValueCallback<Uri[]> fileCallback;
+              private long scriptTime;
 
               @Override
               protected void onCreate(Bundle state) {
@@ -203,6 +204,7 @@ jobs:
                   root.addView(web, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
                   android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
                   addButton(bar, "🏠 Beranda", () -> web.loadUrl(HOME));
+                  addButton(bar, "🌐 Alamat", () -> askAddress());
                   addButton(bar, "🔄 Muat", () -> web.reload());
                   addButton(bar, "📋 Tempel JS", () -> showScripts());
                   addButton(bar, "🖼️ Gambar", () -> openTool(null, null));
@@ -264,7 +266,7 @@ jobs:
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                           Uri u = r.getUrl();
-                          if ("cibili.store".equals(u.getHost())) return false;
+                          if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) return false;
                           try { startActivity(new Intent(Intent.ACTION_VIEW, u)); }
                           catch (Exception e) { toast("Tidak bisa membuka link"); }
                           return true;
@@ -282,6 +284,19 @@ jobs:
                   });
 
                   web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onConsoleMessage(ConsoleMessage c) {
+                          if (c.messageLevel() == ConsoleMessage.MessageLevel.ERROR && System.currentTimeMillis() - scriptTime < 5000) {
+                              scriptTime = 0;
+                              new android.app.AlertDialog.Builder(MainActivity.this)
+                                  .setTitle("❌ Error script")
+                                  .setMessage(c.message())
+                                  .setPositiveButton("OK", null)
+                                  .show();
+                          }
+                          return false;
+                      }
+                      
                       @Override
                       public void onPermissionRequest(PermissionRequest r) {
                           if ("cibili.store".equals(r.getOrigin().getHost())) r.grant(r.getResources());
@@ -322,6 +337,24 @@ jobs:
                   bar.addView(b, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
               }
 
+              private void askAddress() {
+                  android.widget.EditText input = new android.widget.EditText(this);
+                  input.setSingleLine(true);
+                  input.setText(web.getUrl());
+                  input.setSelectAllOnFocus(true);
+                  new android.app.AlertDialog.Builder(this)
+                      .setTitle("🌐 Buka alamat")
+                      .setView(input)
+                      .setPositiveButton("Buka", (a, b) -> {
+                          String url = input.getText().toString().trim();
+                          if (url.isEmpty()) return;
+                          if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+                          web.loadUrl(url);
+                      })
+                      .setNegativeButton("Batal", null)
+                      .show();
+              }
+
               private void showScripts() {
                   android.content.SharedPreferences saved = getSharedPreferences("js", MODE_PRIVATE);
                   String[] names = saved.getAll().keySet().toArray(new String[0]);
@@ -329,9 +362,9 @@ jobs:
                   android.widget.ListView list = new android.widget.ListView(this);
                   list.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names));
                   android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
-                      .setTitle(names.length == 0 ? "Belum ada link JS" : "Ketuk: jalankan. Tahan: hapus")
+                      .setTitle(names.length == 0 ? "Belum ada link JS" : "Ketuk: jalankan. Tahan: edit/hapus")
                       .setView(list)
-                      .setPositiveButton("➕ Tambah", (a, b) -> addScript())
+                      .setPositiveButton("➕ Tambah", (a, b) -> addScript("", ""))
                       .setNegativeButton("Tutup", null)
                       .show();
                   list.setOnItemClickListener((a, v, i, id) -> {
@@ -339,23 +372,29 @@ jobs:
                       runScript(saved.getString(names[i], ""));
                   });
                   list.setOnItemLongClickListener((a, v, i, id) -> {
-                      saved.edit().remove(names[i]).apply();
                       d.dismiss();
-                      showScripts();
+                      new android.app.AlertDialog.Builder(this)
+                          .setTitle(names[i])
+                          .setPositiveButton("✏️ Edit", (x, y) -> addScript(names[i], saved.getString(names[i], "")))
+                          .setNegativeButton("🗑️ Hapus", (x, y) -> { saved.edit().remove(names[i]).apply(); showScripts(); })
+                          .setNeutralButton("Batal", null)
+                          .show();
                       return true;
                   });
               }
 
-              private void addScript() {
+              private void addScript(String oldName, String oldCode) {
                   android.widget.EditText name = new android.widget.EditText(this);
                   name.setHint("Nama");
                   android.widget.EditText code = new android.widget.EditText(this);
                   code.setHint("Tempel link javascript: di sini");
                   code.setMaxLines(6);
+                  name.setText(oldName);
+                  code.setText(oldCode);
                   android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
                   if (clip != null && clip.getItemCount() > 0) {
                       String copied = String.valueOf(clip.getItemAt(0).coerceToText(this)).trim();
-                      if (copied.startsWith("javascript:")) code.setText(copied);
+                      if (oldCode.isEmpty() && copied.startsWith("javascript:")) code.setText(copied);
                   }
                   android.widget.LinearLayout box = new android.widget.LinearLayout(this);
                   box.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -377,7 +416,13 @@ jobs:
 
               private void runScript(String code) {
                   if (code.regionMatches(true, 0, "javascript:", 0, 11)) code = code.substring(11);
-                  if (!java.util.regex.Pattern.compile("%(?![0-9A-Fa-f]{2})").matcher(code).find()) code = Uri.decode(code);
+                  java.util.regex.Matcher m = java.util.regex.Pattern.compile("(%[0-9A-Fa-f]{2})+").matcher(code);
+                  StringBuffer out = new StringBuffer();
+                  while (m.find()) m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(Uri.decode(m.group())));
+                  m.appendTail(out);
+                  code = out.toString();
+                  scriptTime = System.currentTimeMillis();
+                  toast("▶️ Script dijalankan");
                   web.evaluateJavascript(code, null);
               }
 
