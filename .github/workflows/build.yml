@@ -98,15 +98,15 @@ jobs:
           var W=1240,H=1754,M=50,S=28,P=12;
           var title=q('j').value.trim();
           var n=Math.max.apply(null,rows.map(function(a){return a.length;}));
-          var c=document.createElement('canvas');c.width=W;c.height=H;var k=c.getContext('2d');
+          var c=document.createElement('canvas');c.width=W*2;c.height=H*2;var k=c.getContext('2d');k.scale(2,2);
           var w=[],i;for(i=0;i<n;i++)w[i]=0;
           rows.forEach(function(a,y){k.font=(y?'':'bold ')+S+'px Arial';for(var i=0;i<n;i++)w[i]=Math.max(w[i],k.measureText(a[i]||'').width+P*2);});
           var total=w.reduce(function(a,b){return a+b;},0);
           var z=(W-M*2)/total;var f=Math.min(S*z,34);
           var top=M+(title?70:0);var space=H-M-top;
-          var per=Math.max(1,Math.floor(space/(f*1.7))-1);
+          var per=Math.floor(space/20.5)-1;
           var body=rows.slice(1);var pages=Math.max(1,Math.ceil(body.length/per));
-          var rh=Math.min(space/((pages>1?per:body.length)+1),f*3);
+          var rh=Math.min(space/((pages>1?per:body.length)+1),f*3);f=Math.min(f,rh*0.68);
           q('o').textContent='';
           for(var p=0;p<pages;p++){(function(p){
           k.fillStyle='#fff';k.fillRect(0,0,W,H);k.textBaseline='middle';
@@ -131,6 +131,16 @@ jobs:
           function parse(t){return t.replace(/\r/g,'').split('\n').filter(function(s){return s.trim();}).map(function(s){return s.split('\t').map(function(v){return v.trim();});});}
           q('g').onclick=function(){var rows=parse(q('d').value);if(!rows.length){alert('Tempel data dulu');return;}draw(rows);};
           q('t').onclick=function(){var t=window.AndroidSave&&AndroidSave.paste?AndroidSave.paste():'';if(!t){alert('Belum ada teks yang disalin');return;}q('d').value=t;q('g').click();};
+          window.__auto=function(b64,title){
+          var wb=XLSX.read(b64,{type:'base64'});
+          var a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:'',blankrows:false});
+          var rows=a.map(function(x){return x.map(function(v){return String(v).trim();});});
+          var head=[];while(rows.length>1&&rows[0].filter(String).length<2){head.push(rows.shift().join(''));}
+          q('j').value=head.join(' - ')||title;
+          q('d').value=rows.map(function(x){return x.join('\t');}).join('\n');
+          draw(rows);
+          Array.prototype.forEach.call(r.querySelectorAll('#o button'),function(b){b.click();});
+          };
           q('f').onchange=function(){var file=q('f').files[0];if(!file)return;
           function read(){file.arrayBuffer().then(function(b){var wb=XLSX.read(b);var a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:'',blankrows:false});q('d').value=a.map(function(x){return x.map(function(v){return String(v).replace(/[\t\r\n]+/g,' ');}).join('\t');}).join('\n');});}
           if(window.XLSX){read();return;}
@@ -139,6 +149,30 @@ jobs:
           })();
           </script>
           HTML
+
+          cat > app/src/main/assets/unduh.js <<'JS'
+          (function(){
+          if(window.__dl)return;
+          var d=window.__dl={b:{},n:''};
+          var make=URL.createObjectURL;
+          URL.createObjectURL=function(x){var u=make.call(URL,x);if(x instanceof Blob)d.b[u]=x;return u;};
+          function note(a){if(a&&a.download)d.n=a.download;}
+          var click=HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click=function(){note(this);return click.call(this);};
+          var send=HTMLAnchorElement.prototype.dispatchEvent;
+          HTMLAnchorElement.prototype.dispatchEvent=function(e){if(e.type==='click')note(this);return send.call(this,e);};
+          document.addEventListener('click',function(e){note(e.target.closest&&e.target.closest('a[download]'));},true);
+          window.__save=function(u){
+          (d.b[u]?Promise.resolve(d.b[u]):fetch(u).then(function(r){return r.blob();})).then(function(b){
+          var f=new FileReader();
+          f.onload=function(){AndroidPrint.save(f.result,d.n,b.type);d.n='';};
+          f.readAsDataURL(b);
+          }).catch(function(){AndroidPrint.fail();});
+          };
+          })();
+          JS
+
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js -o app/src/main/assets/xlsx.js
 
           cat > app/src/main/java/store/cibili/app/MainActivity.java <<'EOF'
           package store.cibili.app;
@@ -168,7 +202,7 @@ jobs:
                   root.addView(web);
                   android.widget.Button tool = new android.widget.Button(this);
                   tool.setText("Excel → Gambar");
-                  tool.setOnClickListener(x -> openTool());
+                  tool.setOnClickListener(x -> openTool(null, null));
                   android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.END);
                   lp.setMargins(0, 0, 24, 24);
                   root.addView(tool, lp);
@@ -178,6 +212,12 @@ jobs:
                   android.widget.FrameLayout.LayoutParams left = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.START);
                   left.setMargins(24, 0, 0, 24);
                   root.addView(js, left);
+                  android.widget.Button hist = new android.widget.Button(this);
+                  hist.setText("Unduhan");
+                  hist.setOnClickListener(x -> showDownloads());
+                  android.widget.FrameLayout.LayoutParams mid = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+                  mid.setMargins(0, 0, 0, 24);
+                  root.addView(hist, mid);
                   setContentView(root);
 
                   WebSettings s = web.getSettings();
@@ -197,6 +237,37 @@ jobs:
                           runOnUiThread(() -> ((PrintManager) getSystemService(PRINT_SERVICE))
                               .print("CIBILI", web.createPrintDocumentAdapter("CIBILI"), null));
                       }
+
+                      @JavascriptInterface
+                      public void save(String data, String name, String mime) {
+                          try {
+                              String n = name == null || name.isEmpty() ? "cibili_" + System.currentTimeMillis() : name;
+                              if (n.indexOf('.') < 0) {
+                                  String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                                  n += "." + (ext == null ? "xlsx" : ext);
+                              }
+                              if (n.toLowerCase().matches(".*\\.(xlsx|xls|csv)$")) {
+                                  String title = n.substring(0, n.lastIndexOf('.'));
+                                  String b64 = data.substring(data.indexOf(',') + 1);
+                                  runOnUiThread(() -> openTool(b64, title));
+                                  return;
+                              }
+                              android.content.ContentValues v = new android.content.ContentValues();
+                              v.put("_display_name", n);
+                              if (mime != null && !mime.isEmpty()) v.put("mime_type", mime);
+                              v.put("relative_path", Environment.DIRECTORY_DOWNLOADS);
+                              Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                              try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                  out.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), android.util.Base64.DEFAULT));
+                              }
+                              remember(n, mime, uri.toString());
+                                  String done = "Tersimpan di folder Download: " + n;
+                              runOnUiThread(() -> toast(done));
+                          } catch (Exception e) { fail(); }
+                      }
+
+                      @JavascriptInterface
+                      public void fail() { runOnUiThread(() -> toast("Gagal menyimpan file")); }
                   }, "AndroidPrint");
 
                   web.setWebViewClient(new WebViewClient() {
@@ -215,6 +286,7 @@ jobs:
                           v.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');"
                               + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
                               + "m.content='width=1024';})()", null);
+                          v.evaluateJavascript(readAsset("unduh.js"), null);
                           CookieManager.getInstance().flush();
                       }
                   });
@@ -233,7 +305,7 @@ jobs:
                   });
 
                   web.setDownloadListener((url, ua, disposition, mime, length) -> {
-                      if (!url.startsWith("http")) { toast("Jenis unduhan ini belum didukung"); return; }
+                      if (!url.startsWith("http")) { web.evaluateJavascript("__save(" + org.json.JSONObject.quote(url) + ")", null); return; }
                       String name = URLUtil.guessFileName(url, disposition, mime);
                       DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
                       String cookie = CookieManager.getInstance().getCookie(url);
@@ -241,7 +313,8 @@ jobs:
                       req.addRequestHeader("User-Agent", ua);
                       req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                       req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-                      ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+                      long id = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+                      remember(name, mime, "dm:" + id);
                       toast("Mengunduh " + name);
                   });
 
@@ -303,7 +376,53 @@ jobs:
                   web.evaluateJavascript(code, null);
               }
 
-              private void openTool() {
+              private String readAsset(String file) {
+                  try (java.util.Scanner sc = new java.util.Scanner(getAssets().open(file), "UTF-8")) {
+                      return sc.useDelimiter("\\A").next();
+                  } catch (java.io.IOException e) { return ""; }
+              }
+
+              private void remember(String name, String mime, String ref) {
+                  getSharedPreferences("dl", MODE_PRIVATE).edit()
+                      .putString(String.valueOf(System.currentTimeMillis()), name + "\n" + mime + "\n" + ref).apply();
+              }
+
+              private void showDownloads() {
+                  android.content.SharedPreferences saved = getSharedPreferences("dl", MODE_PRIVATE);
+                  String[] keys = saved.getAll().keySet().toArray(new String[0]);
+                  java.util.Arrays.sort(keys, java.util.Collections.reverseOrder());
+                  String[] names = new String[keys.length];
+                  for (int i = 0; i < keys.length; i++) names[i] = saved.getString(keys[i], "").split("\n")[0];
+                  android.widget.ListView list = new android.widget.ListView(this);
+                  list.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names));
+                  android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
+                      .setTitle(keys.length == 0 ? "Belum ada unduhan" : "Ketuk: buka. Tahan: hapus dari daftar")
+                      .setView(list)
+                      .setNegativeButton("Tutup", null)
+                      .show();
+                  list.setOnItemClickListener((a, v, i, id) -> openFile(saved.getString(keys[i], "")));
+                  list.setOnItemLongClickListener((a, v, i, id) -> {
+                      saved.edit().remove(keys[i]).apply();
+                      d.dismiss();
+                      showDownloads();
+                      return true;
+                  });
+              }
+
+              private void openFile(String entry) {
+                  try {
+                      String[] p = entry.split("\n");
+                      Uri uri = p[2].startsWith("dm:")
+                          ? ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).getUriForDownloadedFile(Long.parseLong(p[2].substring(3)))
+                          : Uri.parse(p[2]);
+                      Intent i = new Intent(Intent.ACTION_VIEW);
+                      i.setDataAndType(uri, p[1].isEmpty() ? "*/*" : p[1]);
+                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      startActivity(i);
+                  } catch (Exception e) { toast("File tidak bisa dibuka"); }
+              }
+
+              private void openTool(String excel, String title) {
                   android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
                   WebView w = new WebView(this);
                   w.setFitsSystemWindows(true);
@@ -321,6 +440,7 @@ jobs:
                               try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
                                   out.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), android.util.Base64.DEFAULT));
                               }
+                              remember(name, "image/png", uri.toString());
                               runOnUiThread(() -> toast("Tersimpan di Galeri, folder CIBILI"));
                           } catch (Exception e) {
                               runOnUiThread(() -> toast("Gagal menyimpan gambar"));
@@ -342,6 +462,18 @@ jobs:
                       @Override
                       public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return pickFile(cb); }
                   });
+                  if (excel != null) {
+                      w.setWebViewClient(new WebViewClient() {
+                          private boolean done;
+                          @Override
+                          public void onPageFinished(WebView v, String url) {
+                              if (done) return;
+                              done = true;
+                              v.evaluateJavascript(readAsset("xlsx.js"), null);
+                              v.evaluateJavascript("__auto(" + org.json.JSONObject.quote(excel) + "," + org.json.JSONObject.quote(title) + ")", null);
+                          }
+                      });
+                  }
                   try (java.io.InputStream in = getAssets().open("gambar.html")) {
                       java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
                       byte[] buf = new byte[8192];
