@@ -174,6 +174,24 @@ jobs:
 
           curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js -o app/src/main/assets/xlsx.js
 
+          cat > app/src/main/assets/tampilan.js <<'JS'
+          (function(){
+          if(window.__view)return;
+          window.__view=1;
+          function atur(){
+          var t=(document.body&&document.body.innerText||'').toLowerCase();
+          var awal=['oh custom','label price','pps per plu','cek kiriman'].every(function(k){return t.indexOf(k)>=0;});
+          var login=!!document.querySelector('input[type=password]');
+          var isi=(awal||login)?'width=device-width, initial-scale=1':'width=1024, initial-scale='+(screen.width/1024).toFixed(3);
+          var m=document.querySelector('meta[name=viewport]');
+          if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
+          if(m.content!==isi)m.content=isi;
+          }
+          atur();
+          setInterval(atur,400);
+          })();
+          JS
+          
           cat > app/src/main/java/store/cibili/app/MainActivity.java <<'EOF'
           package store.cibili.app;
 
@@ -220,7 +238,6 @@ jobs:
                   s.setDisplayZoomControls(false);
                   s.setUseWideViewPort(true);
                   s.setLoadWithOverviewMode(true);
-                  s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
                   CookieManager.getInstance().setAcceptCookie(true);
 
                   web.addJavascriptInterface(new Object() {
@@ -275,9 +292,7 @@ jobs:
                       @Override
                       public void onPageFinished(WebView v, String url) {
                           v.evaluateJavascript("window.print=function(){AndroidPrint.print()}", null);
-                          v.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');"
-                              + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
-                              + "m.content='width=1024';})()", null);
+                          v.evaluateJavascript(readAsset("tampilan.js"), null);
                           v.evaluateJavascript(readAsset("unduh.js"), null);
                           CookieManager.getInstance().flush();
                       }
