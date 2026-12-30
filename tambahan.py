@@ -50,3 +50,37 @@ ubah(J,'private String readAsset(String file) {','''private String unduhTeks(Str
             try { return new String(java.nio.file.Files.readAllBytes(baru.toPath()), "UTF-8"); }
             catch (java.io.IOException e) { }
         }''')
+
+# Link utama bisa diganti dari menu Tampilan, tersimpan sampai diganti lagi
+ubah(J,'private static final String HOME','private String HOME')
+ubah(J,'super.onCreate(state);','super.onCreate(state);\n        HOME = getSharedPreferences("app", MODE_PRIVATE).getString("home", HOME);')
+ubah(J,'"cibili.store".equals(r.getOrigin().getHost())','String.valueOf(Uri.parse(HOME).getHost()).equalsIgnoreCase(r.getOrigin().getHost())')
+ubah(J,'"❌ Hapus tema"};','"❌ Hapus tema", "🔒 Ganti link utama"};')
+ubah(J,'if (i == 3) { web.reload(); return; }','if (i == 6) { gantiLink(); return; }\n                    if (i == 3) { web.reload(); return; }')
+ubah(J,'private void askAddress() {','''private void gantiLink() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setText(HOME);
+        input.setSelectAllOnFocus(true);
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("🔒 Link utama")
+            .setView(input)
+            .setPositiveButton("Simpan & kunci", (a, b) -> {
+                String url = input.getText().toString().trim();
+                if (url.isEmpty()) return;
+                if (!url.contains("://")) url = "https://" + url;
+                Uri u = Uri.parse(url);
+                if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || !u.getHost().contains(".") || url.contains(" ")) {
+                    toast("Link tidak valid, harus https");
+                    return;
+                }
+                HOME = u.buildUpon().scheme("https").build().toString();
+                getSharedPreferences("app", MODE_PRIVATE).edit().putString("home", HOME).apply();
+                web.loadUrl(HOME);
+                toast("🔒 Link tersimpan dan terkunci");
+            })
+            .setNegativeButton("Batal", null)
+            .show();
+    }
+
+    private void askAddress() {''')
