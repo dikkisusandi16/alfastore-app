@@ -163,6 +163,7 @@ jobs:
           HTMLAnchorElement.prototype.dispatchEvent=function(e){if(e.type==='click')note(this);return send.call(this,e);};
           document.addEventListener('click',function(e){note(e.target.closest&&e.target.closest('a[download]'));},true);
           window.__save=function(u){
+          if(u.indexOf('data:')===0){AndroidPrint.save(u,d.n,u.slice(5).split(/[;,]/)[0]);d.n='';return;}
           (d.b[u]?Promise.resolve(d.b[u]):fetch(u).then(function(r){return r.blob();})).then(function(b){
           var f=new FileReader();
           f.onload=function(){AndroidPrint.save(f.result,d.n,b.type);d.n='';};
@@ -249,6 +250,115 @@ jobs:
           })();
           JS
 
+          cat > app/src/main/assets/faktur.js <<'JS'
+          (()=>{try{const t=document.body.innerText,g={};for(const x of t.split(/(?=PLU\s+\d+\s*•\s*Kurang)/)){const m=x.match(/^PLU\s+(\d+)\s*•\s*Kurang\s+(\d+)([\s\S]*?)Kontainer:\s*(\S+)/);if(!m)continue;let[,p,q,n,k]=m;q=(x.match(/QTY_PO:\s*(\d+)/)||[0,q])[1];n=n.trim();if(!n||/^(-+|null|undefined)$|tidak (ada|ditemukan|diketahui|dikenal)|tanpa nama/i.test(n)||/^MANUAL/.test(k))continue;k=k.replace(/-W204$/,'');const c=/^DOS/.test(k)?'DOS':k,o=g[c]=g[c]||{};(o[p]=o[p]||{n,q:{}}).q[k]=+q}
+          if(!Object.keys(g).length)return alert('Buka Lihat Barang Kurang dulu');
+          const u=c=>'AKMRD'.indexOf(c[0]),s=(a,b)=>a.localeCompare(b,'id',{numeric:true}),f=r=>(t.match(r)||['-'])[0],fk=f(/TL\d+/),rp=f(/Rp\s*\d[\d.]*/),kd=new URLSearchParams(location.search).get('toko')||'W204',toko=kd+(kd==='W204'?' - THAMRIN BRANDAN (TMBR)':''),keys=Object.keys(g).sort((a,b)=>u(a)-u(b)||s(a,b)),pages=[];let d,y,J=0,T=0;
+          for(const c of keys)for(const v of Object.values(g[c])){v.t=Object.values(v.q).reduce((a,b)=>a+b);J++;T+=v.t}
+          const W='1 1 1',K='0.06 0.09 0.16',BL='0 0.27 0.66',RD='0.78 0 0',GR='0.4 0.45 0.55',LN='0.78 0.82 0.88',box=(x,Y,w,h,c)=>d.push(c+' rg '+x+' '+Y+' '+w+' '+h+' re f'),tx=(v,x,Y,z,c,b)=>d.push(c+' rg BT /F'+(b?2:1)+' '+z+' Tf '+x+' '+Y+' Td ('+String(v).replace(/[^\x20-\x7e]/g,'?').replace(/[\\()]/g,'\\$&')+') Tj ET'),grid=(Y,h)=>{for(const x of[30,62,126,505,565])box(x,Y,0.6,h,LN);box(30,Y,535,0.6,LN)},page=()=>{d=[];pages.push(d);box(30,772,535,50,BL);tx('DATA PO BARANG',44,801,17,W,1);tx('TOKO '+toko,44,783,10,W);tx('Faktur '+fk,455,801,11,W,1);y=756},head=c=>{box(30,y-22,535,22,'0.12 0.16 0.23');tx('KONTAINER '+c,40,y-15,11,W,1);y-=22;box(30,y-18,535,18,'0.85 0.91 1');['No','PLU','Nama Barang','Qty PO'].forEach((v,i)=>tx(v,[39,70,134,519][i],y-12,9,BL,1));grid(y-18,18);y-=18};
+          page();[['No. Faktur',fk],['Nominal Faktur',rp],['Jumlah Barang',J],['Total Qty PO',T]].forEach(([a,b],i)=>{const x=30+i*135.3;box(x,714,129,46,'0.93 0.95 0.99');box(x,714,3,46,BL);tx(a,x+10,745,8,GR);tx(b,x+10,724,13,i==3?RD:K,1)});y=700;
+          for(const c of keys){if(y<110)page();head(c);let i=0,S=0;for(const[p,v]of Object.entries(g[c]).sort((a,b)=>s(a[1].n,b[1].n))){if(y<62){page();head(c+' (lanjutan)')}i++;S+=v.t;if(i%2==0)box(30,y-18,535,18,'0.96 0.97 0.99');tx(i,39,y-12,9,GR);tx(p,70,y-12,9,BL,1);tx(v.n.slice(0,60),134,y-12,9,K);tx(v.t,530,y-12,10,RD,1);grid(y-18,18);y-=18}if(y<62)page();box(30,y-20,535,20,'1 0.93 0.72');tx('TOTAL '+c+'  :  '+i+' barang',134,y-13,10,K,1);tx(S,530,y-13,11,RD,1);y-=36}
+          if(y<70)page();box(30,y-30,535,30,BL);tx('TOTAL SEMUA  :  '+J+' barang',134,y-19,12,W,1);tx(T,530,y-19,13,W,1);
+          const tgl=new Date().toLocaleString('id-ID'),n=pages.length;pages.forEach((a,i)=>{d=a;box(30,34,535,0.6,LN);tx('Dicetak: '+tgl,30,22,8,GR);tx('Halaman '+(i+1)+' dari '+n,500,22,8,GR)});
+          const o=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Count '+n+'/Kids['+pages.map((_,i)=>5+2*i+' 0 R').join(' ')+']>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>'];pages.forEach((a,i)=>{const b=a.join('\n');o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents '+(6+2*i)+' 0 R>>','<</Length '+b.length+'>>stream\n'+b+'\nendstream')});
+          let P='%PDF-1.4\n';const X=o.map((b,i)=>{const at=P.length;P+=(i+1)+' 0 obj\n'+b+'\nendobj\n';return String(at).padStart(10,'0')+' 00000 n \n'}),at=P.length;P+='xref\n0 '+(o.length+1)+'\n0000000000 65535 f \n'+X.join('')+'trailer\n<</Size '+(o.length+1)+'/Root 1 0 R>>\nstartxref\n'+at+'\n%%EOF';
+          const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([P],{type:'application/pdf'}));a.download='Data_PO_Barang_'+fk+'_'+kd+'.pdf';document.body.appendChild(a);a.click();a.remove()}catch(e){alert(e.message)}})();
+          JS
+          cat > app/src/main/assets/parsial.js <<'JS'
+          void (async () => {
+            try {
+              const teks = document.body.innerText;
+              const pola = /(?:^|\n)[ \t]*(\d{6})[ \t]*[\n\t ]+([^\n\t]+?)[ \t]*[\n\t]+[ \t]*(-?\d+)[ \t]*(?=\n|$)/g;
+              const data = [...teks.matchAll(pola)].map(m => [m[1], m[2].trim(), Number(m[3])]);
+              if (!data.length) return alert('Data tabel tidak ditemukan. Tekan "Muat ulang" dulu.');
+              const tgl = document.querySelector('input[type="date"]')?.value || new Date().toLocaleDateString('sv');
+              const sel = document.querySelector('select');
+              const rak = sel ? sel.options[sel.selectedIndex].text.trim() : '-';
+              if (!window.ExcelJS) await new Promise((ok, gagal) => {
+                const s = document.createElement('script');
+                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+                s.onload = ok;
+                s.onerror = () => gagal(new Error('Gagal memuat ExcelJS, cek internet'));
+                document.head.appendChild(s);
+              });
+              const wb = new ExcelJS.Workbook();
+              const ws = wb.addWorksheet('OH Parsial', {
+                views: [{ state: 'frozen', ySplit: 4 }],
+                pageSetup: { paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+              });
+              ws.columns = [{ width: 6 }, { width: 11 }, { width: 42 }, { width: 9 }, { width: 11 }, { width: 11 }];
+              const warna = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+              const garis = { style: 'thin', color: { argb: 'FFB4C6E7' } };
+              const kotak = { top: garis, left: garis, bottom: garis, right: garis };
+              const judul = (baris, isi, ukuran, bg) => {
+                ws.mergeCells(`A${baris}:F${baris}`);
+                const c = ws.getCell(`A${baris}`);
+                c.value = isi;
+                c.font = { bold: true, size: ukuran, color: { argb: 'FFFFFFFF' } };
+                c.fill = warna(bg);
+                c.alignment = { horizontal: 'center', vertical: 'middle' };
+                ws.getRow(baris).height = ukuran + 10;
+              };
+              judul(1, 'OH SEBELUM PARSIAL - TOKO W204', 15, 'FF0B57D0');
+              judul(2, `Tanggal SO: ${tgl.split('-').reverse().join('/')}   |   Rak: ${rak}`, 11, 'FF1A88F0');
+              const kepala = ws.getRow(4);
+              kepala.values = ['NO', 'PLU', 'NAMA BARANG', 'OH', 'FISIK', 'SELISIH'];
+              kepala.height = 20;
+              kepala.eachCell(c => {
+                c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+                c.fill = warna('FF1F4E78');
+                c.border = kotak;
+                c.alignment = { horizontal: 'center', vertical: 'middle' };
+              });
+              data.forEach((d, i) => {
+                const n = 5 + i;
+                const r = ws.getRow(n);
+                r.values = [i + 1, d[0], d[1], d[2], null, { formula: `IF(E${n}="","",E${n}-D${n})` }];
+                for (let k = 1; k <= 6; k++) {
+                  const c = r.getCell(k);
+                  c.border = kotak;
+                  c.fill = warna(k === 5 ? 'FFFFF2CC' : i % 2 ? 'FFDDEBF7' : 'FFFFFFFF');
+                  c.alignment = { horizontal: k === 3 ? 'left' : 'center' };
+                }
+              });
+              const akhir = 4 + data.length;
+              const total = ws.getRow(akhir + 1);
+              total.values = ['', '', 'TOTAL',
+                { formula: `SUM(D5:D${akhir})` },
+                { formula: `SUM(E5:E${akhir})` },
+                { formula: `SUM(F5:F${akhir})` }];
+              for (let k = 1; k <= 6; k++) {
+                const c = total.getCell(k);
+                c.font = { bold: true };
+                c.fill = warna('FFFFD966');
+                c.border = kotak;
+                c.alignment = { horizontal: 'center' };
+              }
+              ws.addConditionalFormatting({
+                ref: `F5:F${akhir}`,
+                rules: [
+                  { type: 'expression', priority: 1, formulae: ['AND(ISNUMBER(F5),F5<0)'], style: { font: { color: { argb: 'FFC00000' }, bold: true } } },
+                  { type: 'expression', priority: 2, formulae: ['AND(ISNUMBER(F5),F5>0)'], style: { font: { color: { argb: 'FF00B050' }, bold: true } } }
+                ]
+              });
+              const buf = await wb.xlsx.writeBuffer();
+              const a = document.createElement('a');
+              const nama = `OH_Parsial_W204_${rak.replace(/[^A-Za-z0-9]+/g, '_')}_${tgl}.xlsx`;
+              const url = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,';
+              let biner = '';
+              new Uint8Array(buf).forEach(b => biner += String.fromCharCode(b));
+              a.href = url + btoa(biner);
+              a.download = nama;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              alert(`${data.length} barang diekspor: ${nama}`);
+            } catch (e) {
+              alert('Error: ' + e.message);
+            }
+          })();
+          JS
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js -o app/src/main/assets/exceljs.js
           cat > app/src/main/java/store/cibili/app/MainActivity.java <<'EOF'
           package store.cibili.app;
 
@@ -264,7 +374,7 @@ jobs:
           import android.widget.Toast;
 
           public class MainActivity extends Activity {
-              private static final String HOME = "https://alfastore.my.id/gg";
+              private static final String HOME = "https://cibili.store/index.php";
               private WebView web;
               private ValueCallback<Uri[]> fileCallback;
               private android.widget.LinearLayout barView;
@@ -290,6 +400,13 @@ jobs:
                   addButton(bar, "📋 Tempel JS", () -> showScripts());
                   addButton(bar, "🖼️ Gambar", () -> openTool(null, null));
                   addButton(bar, "📂 Unduhan", () -> showDownloads());
+                  android.widget.LinearLayout scripts = new android.widget.LinearLayout(this);
+                  addButton(scripts, "📄 Faktur PDF", () -> web.evaluateJavascript(readAsset("faktur.js"), null));
+                  addButton(scripts, "📗 OH Parsial", () -> {
+                      web.evaluateJavascript(readAsset("exceljs.js"), null);
+                      web.evaluateJavascript(readAsset("parsial.js"), null);
+                  });
+                  root.addView(scripts);
                   barView = bar;
                   paintBar();
                   root.addView(bar);
@@ -320,7 +437,7 @@ jobs:
                                   String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
                                   n += "." + (ext == null ? "xlsx" : ext);
                               }
-                              if (n.toLowerCase().matches(".*\\.(xlsx|xls|csv)$")) {
+                              if (!n.startsWith("OH_Parsial") && n.toLowerCase().matches(".*\\.(xlsx|xls|csv)$")) {
                                   String title = n.substring(0, n.lastIndexOf('.'));
                                   String b64 = data.substring(data.indexOf(',') + 1);
                                   runOnUiThread(() -> openTool(b64, title));
@@ -381,7 +498,7 @@ jobs:
                       
                       @Override
                       public void onPermissionRequest(PermissionRequest r) {
-                          if ("alfastore.my.id".equals(r.getOrigin().getHost())) r.grant(r.getResources());
+                          if ("cibili.store".equals(r.getOrigin().getHost())) r.grant(r.getResources());
                           else r.deny();
                       }
 
